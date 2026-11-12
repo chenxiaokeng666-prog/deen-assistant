@@ -1,44 +1,191 @@
 # Deen Assistant v2
 
 Cited Islamic Q&A in Bengali, English and Arabic: every answer shows the verbatim Quran/Hadith passages it is based on.
-Also: Quran reader, prayer times, zakat and faraid calculators, Hifz spaced repetition, bookmarks, chat history, share cards.
+Also: Quran reader with recitation audio, prayer times, Ramadan timetable, Hijri converter, zakat and faraid calculators,
+voice questions, Hifz spaced repetition, bookmarks, chat history, share cards, and an admin console.
+
+Live at https://deenassistant.com. This replaced the old Laravel + Agent Zero system, which has been removed
+(its data was migrated; a full backup of it was kept outside this repository).
+
+## Contents
+1. [Layout](#layout) · 2. [Run locally](#run-locally) · 3. [Configuration](#configuration) · 4. [Production](#production)
+5. [Deploying a change](#deploying-a-change) · 6. [Admin console](#admin-console) · 7. [Operations](#operations)
+8. [Troubleshooting](#troubleshooting) · 9. [Features and API](#features-and-api) · 10. [Design notes](#design-notes) · 11. [Known limits](#known-limits)
+
+## Layout
 
 | Path | What |
 |---|---|
-| `apps/web` | Next.js PWA (shadcn/ui, Tailwind 3): chat with sidebar and live streaming, server-rendered Quran pages, auth, admin |
-| `apps/api` | Hono API: Better Auth (Google/GitHub/email, legacy bcrypt), SSE chat, feedback, admin stats, password reset |
-| `packages/ai` | Gemini agent (retrieve-then-answer for English, tool-driven for other languages), hybrid retrieval, citation verifier, tools |
-| `packages/db` | Drizzle schema + migrations (Postgres) |
-| `packages/corpus` | Ingest Quran (ar/en/bn) + six hadith collections, and embed passages |
-| `packages/legacy` | Idempotent importer from the old Laravel/Agent Zero system |
-| `packages/evals` | 39-question retrieval set, Banglish agent checks, verifier and fatwa-referral checks |
-| `infra` | nginx configs, cutover/rollback, pm2 ecosystem, `backup-db.sh`, Dockerfiles |
+| `apps/web` | Next.js 15 PWA (React 19, shadcn/ui, Tailwind 3): chat with live streaming, Quran pages, tools, auth pages, profile, admin console |
+| `apps/api` | Hono API: Better Auth, SSE chat, audio/voice, tools endpoints, admin API, rate limits, settings |
+| `packages/ai` | Gemini agent (Vercel AI SDK), hybrid retrieval, citation verifier, tools (audio, dates, prayer, Ramadan, zakat, faraid), transcription |
+| `packages/db` | Drizzle schema and migrations (Postgres) |
+| `packages/shared` | Types, locale detection, Quran data (surah names, reciters), audio URL helpers |
+| `packages/corpus` | Ingest Quran (ar/en/bn) and six hadith collections, and embed passages |
+| `packages/legacy` | Idempotent importer from the old system (kept for reference; the old MySQL source is no longer needed) |
+| `packages/evals` | Retrieval set, agent checks, tool checks, verifier and fatwa-referral checks |
+| `infra` | nginx configs, pm2 ecosystem, `backup-db.sh`, Dockerfiles, `cutover.sh` (historical, used once to switch from the old system) |
 
-## Run
+Stack: pnpm + Turborepo, TypeScript throughout, Postgres (no pgvector), Gemini models, Better Auth.
+
+## Run locally
+Requirements: Node 22+, pnpm, a Postgres database, a Gemini API key.
 ```
-cp .env.example .env            # DATABASE_URL, GOOGLE_GENERATIVE_AI_API_KEY, BETTER_AUTH_SECRET (+ SMTP_*, OAuth ids)
+cp .env.example .env            # fill in DATABASE_URL, GOOGLE_GENERATIVE_AI_API_KEY, BETTER_AUTH_SECRET
 pnpm install && pnpm build
 pnpm --filter @deen/db migrate
 pnpm --filter @deen/corpus ingest && pnpm --filter @deen/corpus embed     # embed is resumable
-pnpm --filter @deen/api dev     # :4000      pnpm --filter @deen/web dev     # :3000
-pnpm test                       # shared/ai/web always; API integration tests need DATABASE_URL + the corpus
-pnpm --filter @deen/evals eval:agent   # retrieval recall + live agent checks (calls the LLM)
+pnpm --filter @deen/api dev     # http://localhost:4000
+pnpm --filter @deen/web dev     # http://localhost:3000
 ```
-Production runs under pm2 (`pm2 startOrRestart infra/ecosystem.config.cjs`) behind nginx (`infra/cutover.sh`), single origin:
-`/` web, `/v1/*` and `/api/auth/*` API. Secrets live in `.env.production` (mode 600, never committed).
+Tests and checks:
+```
+pnpm typecheck
+pnpm test                       # API integration tests need DATABASE_URL and the ingested corpus; they skip without it
+pnpm --filter @deen/evals eval            # retrieval recall (no LLM calls)
+pnpm --filter @deen/evals eval:agent      # live agent checks (calls the LLM)
+pnpm --filter @deen/evals eval:agent -- --tools   # tool-use checks (calls the LLM)
+```
+API tests create `@example.test` accounts and delete them afterwards. Never point them at a database you care about without checking
+`select count(*) from "user" where email like '%@example.test'` returns 0 afterwards.
+
+## Configuration
+Development reads `.env`; production reads `.env.production` (mode 600, never committed). Both are git-ignored; `.env.example` lists the keys.
+
+| Key | Needed | Purpose |
+|---|---|---|
+| `DATABASE_URL` | yes | Postgres connection string |
+| `GOOGLE_GENERATIVE_AI_API_KEY` | yes | Gemini (answers, embeddings, voice transcription) |
+| `BETTER_AUTH_SECRET` | yes | Session signing. Changing it signs everyone out |
+| `APP_URL` | yes | Public web origin (`https://deenassistant.com`). Used for CORS and as the trusted origin |
+| `API_URL` | yes | Public API origin used to build OAuth redirect URLs (same origin in production) |
+| `NEXT_PUBLIC_API_URL` | build time | **Baked into the web build.** Empty in production (same origin). If unset the build falls back to `http://localhost:4000`, which breaks the live site |
+| `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_ID/SECRET` | for Google login | Same client ID as the old site, so existing Google users keep their accounts |
+| `GITHUB_CLIENT_ID/SECRET` | for GitHub login | The legacy callback path `/api/v1/auth/github/callback` is routed by nginx |
+| `SMTP_HOST/PORT/SECURE/USER/PASS`, `MAIL_FROM` | for password reset | Gmail needs an app password. Failures appear on the admin System page |
+| `GEMINI_MODEL`, `GEMINI_THINKING`, `AGENT_RETRIEVAL` | optional | Model (default `gemini-3.8-flash`), thinking level (`low`), retrieval mode `auto`, `pre` or `tool` |
+| `GEMINI_TRANSCRIBE_MODEL` | optional | Voice model (default `gemini-3.5-flash`) |
+| `CHAT_DAILY_LIMIT`, `VOICE_HOURLY_LIMIT` | optional | Initial limits. After first use they are changed in the admin Settings tab and stored in the database |
+| `PORT` | optional | API port (4000) |
+
+## Production
+Single origin behind nginx on the VPS:
+- `/` goes to Next.js on `127.0.0.1:3000`
+- `/v1/*` and `/api/auth/*` go to the Hono API on `127.0.0.1:4000` (SSE chat has buffering off)
+- nginx config: `infra/nginx/`, installed as `/etc/nginx/sites-available/deen-assistant-main.conf` with the shared snippet `/etc/nginx/deen-v2-proxy.conf`; TLS via Certbot.
+
+Processes run under pm2 from `infra/ecosystem.config.cjs`: `deen-v2-api` (runs `apps/api/dist/index.js`, restarts above 1 GB) and `deen-v2-web`.
+Both load secrets with `node --env-file=.env.production`. **The API runs compiled code from `dist/`, so rebuild before restarting.**
+The API loads about 40k passage embeddings (about 190 MB) into memory at start and is slow to answer for roughly 10 seconds after a restart.
+
+Database: the host Postgres, database `deen`. Migrations are in `packages/db/drizzle` and are applied with `pnpm --filter @deen/db migrate` (idempotent).
+
+## Deploying a change
+Order matters. Two earlier incidents came from skipping it: building without `.env.production` baked the wrong API address into the web app, and restarting from a shell with the development `.env` loaded put `localhost` URLs into the live API, which made social login return 403 ("Invalid origin").
+
+```
+cd ~/deen-assistant-v2
+git pull
+pnpm install
+pnpm typecheck && pnpm test                      # with DATABASE_URL set for the API tests
+
+# 1) database migrations (only if packages/db changed)
+( set -a; . ./.env.production; set +a; pnpm --filter @deen/db migrate )
+
+# 2) build with production settings loaded
+( set -a; . ./.env.production; set +a; pnpm build )
+
+# 3) restart from a CLEAN environment so only .env.production applies
+env -i HOME=$HOME PATH=$PATH bash -c 'pm2 startOrRestart infra/ecosystem.config.cjs && pm2 save'
+```
+After restarting, wait about 15 seconds and check:
+```
+curl -s https://deenassistant.com/v1/site-banner                  # {"message":""}
+curl -s -o /dev/null -w '%{http_code}\n' https://deenassistant.com/   # 200
+curl -s -X POST https://deenassistant.com/api/auth/sign-in/social -H 'content-type: application/json' \
+  -H 'origin: https://deenassistant.com' -d '{"provider":"github","callbackURL":"/"}' | grep -o 'redirect_uri=[^&]*'
+# must show https%3A%2F%2Fdeenassistant.com%2Fapi%2Fauth%2Fgithub%2Fcallback, never localhost
+grep -rl 'localhost:4000' apps/web/.next/static || echo "web build OK"
+```
+Rollback: `git checkout <previous commit>`, repeat steps 2 and 3. Restore data from a backup (below) only if a migration damaged it.
+
+## Admin console
+`/admin` (roles `admin` and `super-admin`). Sections:
+
+| Section | Purpose |
+|---|---|
+| Overview | Questions per day, latency, tokens, helpful / not helpful, unanswered questions, user totals |
+| Users | Search, filter, view details; disable or enable (signs the user out at once), sign out everywhere; super-admin: change role, delete (type the email to confirm) |
+| Conversations | Search all chats; full transcript with model, latency, tokens, tool calls and citations |
+| Reports | Thumbs-down triage: resolve, dismiss or reopen with a note |
+| Insights | Daily / weekly / monthly active users, question language mix (including Banglish), busiest hours, most-cited sources, repeated and unanswered questions |
+| System | Uptime, memory, database sizes, retrieval index state, mail status, administrators, recent errors, warnings |
+| Settings | Daily question limit, hourly voice limit, close sign-ups, site-wide banner message. Super-admin only; applies immediately |
+| Audit log | Every admin action, including each time an admin opens a user or a conversation |
+
+Rules: a plain admin can read everything and disable normal users; only a super-admin can change roles, delete users or edit settings;
+nobody can change or delete their own account; admins cannot be deleted from the console.
+The privacy page should disclose that administrators can review conversations to improve answers.
+
+Making someone a super-admin without the console (for example the first one), after they have signed in once:
+```
+set -a; . ./.env.production; set +a
+psql "$DATABASE_URL" -c "update profile set role='super-admin' where user_id=(select id from \"user\" where email='person@example.com')"
+```
+Current super-admin: `mrj.cse15@gmail.com`.
 
 ## Operations
-- **Backups:** `infra/backup-db.sh` (daily core dump, Sunday full dump, verified against live row counts, 14-day retention).
-  Schedule: `15 3 * * * /home/mahfuz/deen-assistant-v2/infra/backup-db.sh >> /home/mahfuz/backups/deen-db/backup.log 2>&1`.
-  Copy `~/backups/deen-db` off the server: a backup on the same disk is not disaster recovery.
-- **Email:** password-reset mail uses `SMTP_*` in `.env.production`. Failures are logged as `reset email failed`.
-- **Model:** `GEMINI_MODEL` (default `gemini-3.8-flash`), `GEMINI_THINKING` (default `low`), `AGENT_RETRIEVAL=auto|pre|tool`.
-- **Admin:** users with role `admin`/`super-admin` get `/admin` (usage, latency, tokens, thumbs-down review queue).
-- **CI:** typecheck, unit/UI tests, web build and `pnpm audit --prod --audit-level=high`.
+- **Backups:** `infra/backup-db.sh` writes a daily core dump (users, chats, messages, feedback, settings; no corpus) and a full dump on Sundays,
+  verifies them against live row counts and keeps 14 days of core dumps and the last 4 full dumps in `~/backups/deen-db`.
+  Schedule it yourself: `15 3 * * * /home/mahfuz/deen-assistant-v2/infra/backup-db.sh >> /home/mahfuz/backups/deen-db/backup.log 2>&1`.
+  Copy the backups off the server; a backup on the same disk is not disaster recovery.
+  Restore: `pg_restore --clean --if-exists -d "$DATABASE_URL" <file>.dump`.
+- **Old system archive:** `~/backups/deen-v1-2026-11-13` holds the old MySQL dump, Agent Zero chats, memory and settings, and old nginx configs,
+  with `SHA256SUMS`. It is the only copy of the old data; keep it safe. The old `deen-assistant-backend` MySQL database was left in place.
+- **Logs:** `pm2 logs deen-v2-api`, `pm2 logs deen-v2-web` (rotated by pm2-logrotate). The admin System page shows recent API errors since the last restart.
+- **Email:** password reset uses `SMTP_*`. Test the login without sending mail: create a nodemailer transport with the same settings and call `verify()`.
+- **Corpus:** re-run `ingest` and `embed` to refresh sources. The in-memory index reloads on API restart.
+- **CI:** `.github/workflows/ci.yml` runs typecheck, tests, web build and `pnpm audit --prod --audit-level=high`.
+- **Security:** no code-execution tool; CSP and security headers in `apps/web/next.config.mjs`; per-IP limits on auth and anonymous traffic,
+  per-user daily limit on questions and hourly limit on voice. Better Auth reads the client IP from `x-forwarded-for` (set by nginx).
+
+## Troubleshooting
+| Symptom | Cause and fix |
+|---|---|
+| Browser console shows requests to `localhost:4000` | Web was built without `.env.production`. Rebuild with it loaded and restart the web app |
+| Social login returns 403, log says `Invalid origin` | API was started with the development `.env` (`APP_URL` / `API_URL` are localhost). Restart from a clean environment as in [Deploying](#deploying-a-change) |
+| `unauthorized` from `/v1/site-banner` or new routes | API still runs old `dist/`. Run `pnpm build`, then restart |
+| After sign-in the page needs a reload | Should not happen: auth flows end with a full page load. Check the browser console for blocked requests |
+| Answers are slow right after a restart | The retrieval index is loading (about 10 s). The System page shows when it is ready |
+| Reset emails fail with `535` | Gmail rejected the SMTP password. Create a new app password and update `SMTP_PASS` |
+| A user cannot sign in, message says "disabled" | An admin disabled the account. Enable it under Users |
+| `ERR_BLOCKED_BY_CLIENT` for an ads script | Old AdSense script, now removed from the site. Hard refresh |
+| API tests leave `@example.test` users | Delete them: `delete from "user" where email like '%@example.test'` |
+
+## Features and API
+Chat: `POST /v1/chat` and `POST /v1/chat/stream` (SSE events `status`, `delta`, `reset`, `done`, `error`), history under `/v1/chats`,
+feedback under `/v1/messages/:id/feedback`. The answer language follows the question (Bengali, Arabic, English, and Banglish is answered in Bengali script).
+The agent can play Quran audio, convert Hijri dates, give prayer times by place, build a Ramadan timetable, and calculate zakat and faraid.
+
+Public / authenticated endpoints: `/v1/reciters`, `/v1/audio/surah/:n`, `/v1/audio/ayah/:s/:a`, `/v1/hijri`, `/v1/geocode`, `/v1/prayer`,
+`/v1/ramadan`, `/v1/prices`, `/v1/zakat`, `/v1/daily-ayah`, `/v1/transcribe` (voice, signed-in), `/v1/site-banner` (public), profile at `/v1/me` (GET, PUT),
+`DELETE /v1/me` (delete own account). Admin endpoints live under `/v1/admin/*`.
+
+Audio comes from the islamic.network CDN: 152 reciters for whole surahs, 9 with verse-by-verse recordings (others fall back to Alafasy for single verses).
+Voice: the browser records, `/v1/transcribe` sends it to Gemini, and the text is placed in the input box for review; it is never sent automatically.
 
 ## Design notes
-- Scripture is **retrieved, never generated**. The model cites `[quran:2:255]` tokens; `verifyCitations` drops any ref that does not exist or was not retrieved this turn; the UI shows the verbatim text of each.
-- pgvector is not installed on the host Postgres, so ~40k English-passage embeddings (Gemini, 768-d) are stored as `real[]`, loaded into memory (~190 MB) at start-up and ranked in-process, fused with Postgres full-text via RRF.
-- Raw Banglish queries retrieve poorly (measured 2/8), so non-English questions use the model-driven search path; English questions search first (about 2x faster to first text, measured).
+- Scripture is **retrieved, never generated**. The model cites `[quran:2:255]` tokens; `verifyCitations` drops any reference that does not exist or was not retrieved this turn; the UI shows the verbatim text of each. Sources are collapsed by default.
+- pgvector is not installed on the host Postgres, so about 40k English-passage embeddings (Gemini, 768-d) are stored as `real[]`, loaded into memory and ranked in-process, fused with Postgres full-text search by reciprocal rank fusion.
+- Raw Banglish queries retrieve poorly (measured 2 of 8), so non-English questions use the model-driven search path; English questions search first (about 2x faster to first text).
 - Regenerating an answer retires it (`superseded_at`) instead of deleting it, so feedback and usage survive.
-- Faraid covers spouse, parents, sons, daughters only ('awl included). Educational; the UI tells users to consult a scholar.
+- Runtime settings (limits, sign-up switch, banner) live in the `setting` table with a 10-second in-memory cache; admin actions go to `admin_audit`.
+- Disabled accounts are blocked at session creation (all sign-in methods) and on every authenticated request.
+
+## Known limits
+- Hijri dates use the Umm al-Qura calendar. Bangladesh usually sights the moon a day or two later, so the Ramadan start can differ.
+- Prayer times are calculated (regional method, Hanafi Asr for South Asia) and have not been compared with an official Bangladesh timetable.
+- Faraid covers spouse, parents, sons and daughters only ('awl included). It is educational; the UI tells users to consult a scholar.
+- Fatwa-level questions are answered with sources and a referral to a qualified scholar, not a ruling.
+- The UI has been verified by automated tests and live API checks, not by a full manual browser review on every device.
+- Recent-error history on the System page is in memory and resets on restart.
