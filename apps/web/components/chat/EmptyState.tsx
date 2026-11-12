@@ -71,7 +71,7 @@ export function EmptyState({ locale, onPick, children }: { locale: Locale; onPic
   const starters = pickStarters(locale, new Date(), hijri);
 
   return (
-    <div className="flex flex-col items-center px-4 py-6 md:py-10 max-w-2xl mx-auto w-full">
+    <div className="flex flex-col items-center px-4 py-6 md:py-10 max-w-3xl mx-auto w-full">
       {streak >= 2 && <p className="mb-2 rounded-full border border-primary/30 bg-primary/5 px-3 py-1 text-xs text-primary" data-testid="streak">🔥 {COPY[locale].streak(streak)}</p>}
       <h1 className="text-2xl md:text-3xl font-bold text-primary text-center">{COPY[locale].h1}</h1>
       <p className="mt-3 mb-6 text-center text-muted-foreground text-sm md:text-base max-w-lg">

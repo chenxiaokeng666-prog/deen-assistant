@@ -45,9 +45,9 @@ export function Landing() {
   const topicLabel = (t: (typeof TOPICS)[number]) => (locale === "bn" ? t.bn : t.en);
   return (
     <div className="bg-background" data-testid="landing">
-      <section className="container max-w-5xl px-4 py-12 md:py-16 space-y-8">
+      <section className="mx-auto w-full max-w-7xl px-4 md:px-8 py-12 md:py-16 space-y-8">
         <h2 className="text-center text-2xl md:text-3xl font-bold tracking-tight">{T.trustH}</h2>
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid gap-4 md:grid-cols-3 md:gap-6">
           {T.trust.map(([h, p], i) => (
             <div key={h} className="rounded-2xl border bg-card p-5 space-y-2">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">{i === 0 ? <ShieldCheck className="h-5 w-5" /> : i === 1 ? <Languages className="h-5 w-5" /> : <BookOpen className="h-5 w-5" />}</span>
@@ -58,7 +58,7 @@ export function Landing() {
       </section>
 
       <section className="border-y bg-muted/40">
-        <div className="container max-w-5xl px-4 py-12 md:py-16 space-y-8">
+        <div className="mx-auto w-full max-w-7xl px-4 md:px-8 py-12 md:py-16 space-y-8">
           <h2 className="text-center text-2xl md:text-3xl font-bold tracking-tight">{T.howH}</h2>
           <ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {T.how.map(([h, p], i) => (
@@ -72,9 +72,9 @@ export function Landing() {
         </div>
       </section>
 
-      <section className="container max-w-5xl px-4 py-12 md:py-16 space-y-8">
+      <section className="mx-auto w-full max-w-7xl px-4 md:px-8 py-12 md:py-16 space-y-8">
         <h2 className="text-center text-2xl md:text-3xl font-bold tracking-tight">{T.featH}</h2>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6 md:gap-4">
           {T.feat.map(([h, p], i) => { const Icon = FEAT_ICONS[i]!; return (
             <div key={h} className="rounded-2xl border bg-card p-4 md:p-5 space-y-2">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><Icon className="h-5 w-5" /></span>
@@ -85,7 +85,7 @@ export function Landing() {
       </section>
 
       <section className="border-t bg-muted/40">
-        <div className="container max-w-5xl px-4 py-12 space-y-5">
+        <div className="mx-auto w-full max-w-7xl px-4 md:px-8 py-12 space-y-5">
           <h2 className="text-center text-xl md:text-2xl font-bold tracking-tight">{T.topicsH}</h2>
           <ul className="flex flex-wrap justify-center gap-2">
             {topics.map((t) => <li key={t.slug}><Link href={`/questions/${t.slug}`} className="inline-block rounded-full border bg-card px-3.5 py-1.5 text-sm hover:border-primary/50 hover:text-primary transition-colors">{topicLabel(t)}</Link></li>)}
@@ -96,7 +96,7 @@ export function Landing() {
 
       <section className="relative overflow-hidden bg-gradient-to-br from-primary to-emerald-900 text-primary-foreground">
         <GeoPattern className="text-white/10" />
-        <div className="relative container max-w-3xl px-4 py-14 text-center space-y-4">
+        <div className="relative mx-auto w-full max-w-3xl px-4 py-14 text-center space-y-4">
           <h2 className="text-2xl md:text-3xl font-bold">{T.ctaH}</h2>
           <p className="opacity-90 max-w-xl mx-auto">{T.ctaP}</p>
           <div className="flex flex-wrap justify-center gap-3 pt-2">

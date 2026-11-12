@@ -5,7 +5,7 @@
 @layer base {
   :root {
     /* Calm green palette: soft green-tinted neutrals, a deeper emerald primary, generous radius */
-    --background: 140 30% 98%;
+    --background: 0 0% 100%;
     --foreground: 155 35% 9%;
 
     --card: 0 0% 100%;
@@ -20,7 +20,7 @@
     --secondary: 140 40% 94%;
     --secondary-foreground: 150 70% 22%;
 
-    --muted: 140 22% 94%;
+    --muted: 140 14% 96%;
     --muted-foreground: 150 12% 36%;
 
     --accent: 140 45% 92%;

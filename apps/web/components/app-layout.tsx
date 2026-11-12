@@ -14,9 +14,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     <div className="flex flex-col min-h-screen">
       <MainNav />
       <SiteBanner />
-      <main className="flex-1 bg-muted/40 pb-16 md:pb-0">{children}</main>
+      <main className="flex-1 bg-background pb-16 md:pb-0">{children}</main>
       <footer className="hidden md:block border-t bg-background">
-        <div className="container flex flex-wrap items-center justify-between gap-3 px-4 py-5 text-sm text-muted-foreground">
+        <div className="flex w-full flex-wrap items-center justify-between gap-3 px-4 md:px-6 py-5 text-sm text-muted-foreground">
           <p>Deen Assistant &copy; {new Date().getFullYear()} · {t("navFooterTag")}</p>
           <nav className="flex flex-wrap gap-x-5 gap-y-1">
             <Link href="/questions" className="hover:text-foreground">{t("navQuestions")}</Link><Link href="/methodology" className="hover:text-foreground">{t("navMethodology")}</Link>

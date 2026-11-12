@@ -39,7 +39,7 @@ export function MainNav() {
 
   return (
     <header className="sticky top-0 z-50 w-full border-b bg-background/90 backdrop-blur supports-[backdrop-filter]:bg-background/70">
-      <div className="container flex h-14 items-center gap-1 sm:gap-2">
+      <div className="flex h-14 w-full items-center gap-1 px-3 sm:gap-2 md:px-6">
         <Link href="/" aria-label="Deen Assistant" onClick={(e) => { e.preventDefault(); window.location.href = "/"; }} className="mr-1 sm:mr-2"><Logo /></Link>
 
         <nav aria-label={t("navSections")} className="hidden md:flex items-center gap-1">
