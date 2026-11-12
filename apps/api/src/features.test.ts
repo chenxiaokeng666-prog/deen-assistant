@@ -157,9 +157,9 @@ describe("voice transcription endpoint", () => {
   });
   it("returns 502 when the transcription service fails", async () => {
     const bad = createApp({ db, transcribe: (async () => { throw new Error("upstream"); }) as any });
-    const su = await bad.request("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:3000" }, body: JSON.stringify({ email: `aud-v3-${Date.now()}@example.test`, password: "correct-horse-battery", name: "v3" }) });
+    const email = `aud-v3-${Date.now()}@example.test`; created.push(email); // one timestamp: the cleanup must match the created user
+    const su = await bad.request("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:3000" }, body: JSON.stringify({ email, password: "correct-horse-battery", name: "v3" }) });
     const cookie = su.headers.getSetCookie().map((x) => x.split(";")[0]).join("; ");
-    created.push(`aud-v3-${Date.now()}@example.test`);
     const r = await bad.request("/v1/transcribe", { method: "POST", headers: { cookie, origin: "http://localhost:3000", "content-type": "audio/webm" }, body: new Uint8Array(5000) });
     expect(r.status).toBe(502);
   });
