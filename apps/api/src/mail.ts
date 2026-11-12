@@ -3,6 +3,11 @@ import nodemailer, { type Transporter } from "nodemailer";
 export interface MailMessage { to: string; subject: string; text: string; html: string }
 export interface Mailer { send(msg: MailMessage): Promise<void> }
 
+/** Delivery counters for the admin System page (reset when the API restarts). */
+const stats = { sent: 0, failed: 0, lastError: null as string | null, lastAt: null as string | null };
+export const mailStatus = (configured: boolean) => ({ configured, ...stats });
+export const _resetMailStatus = () => { stats.sent = 0; stats.failed = 0; stats.lastError = null; stats.lastAt = null; };
+
 /** SMTP mailer from SMTP_* env vars. Returns null when not configured (password reset then logs a warning instead of sending). */
 export function createMailer(env: NodeJS.ProcessEnv = process.env, transportOverride?: Transporter): Mailer | null {
   if (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS) return null;
@@ -11,7 +16,12 @@ export function createMailer(env: NodeJS.ProcessEnv = process.env, transportOver
     auth: { user: env.SMTP_USER, pass: env.SMTP_PASS }, connectionTimeout: 10_000, socketTimeout: 15_000,
   });
   const from = env.MAIL_FROM ?? `Deen Assistant <${env.SMTP_USER}>`;
-  return { send: async (m) => { await transport.sendMail({ from, ...m }); } };
+  return {
+    send: async (m) => {
+      try { await transport.sendMail({ from, ...m }); stats.sent++; stats.lastAt = new Date().toISOString(); }
+      catch (e) { stats.failed++; stats.lastError = (e as Error).message.replace(/\s+/g, " ").slice(0, 200); stats.lastAt = new Date().toISOString(); throw e; }
+    },
+  };
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);

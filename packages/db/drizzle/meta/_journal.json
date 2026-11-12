@@ -36,6 +36,13 @@
       "when": 1794515432189,
       "tag": "0004_familiar_pete_wisdom",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1794517457387,
+      "tag": "0005_complete_magdalene",
+      "breakpoints": true
     }
   ]
 }

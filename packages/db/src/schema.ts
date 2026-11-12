@@ -140,6 +140,11 @@ export const feedback = pgTable("feedback", {
   userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
   rating: integer("rating").notNull(), // 1 | -1
   reason: text("reason"),
+  // Admin triage of thumbs-down reports
+  status: text("status").notNull().default("open"), // open | resolved | dismissed
+  adminNote: text("admin_note"),
+  resolvedAt: timestamp("resolved_at"),
+  resolvedBy: text("resolved_by"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [uniqueIndex("feedback_message_user").on(t.messageId, t.userId)]);
 
@@ -168,3 +173,22 @@ export const dhikrLog = pgTable("dhikr_log", {
   item: text("item").notNull(),
   count: integer("count").notNull().default(0),
 }, (t) => [uniqueIndex("dhikr_unique").on(t.userId, t.day, t.item)]);
+
+/** Runtime settings editable from the admin console (limits, maintenance banner, sign-up switch). */
+export const setting = pgTable("setting", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  updatedBy: text("updated_by"),
+});
+
+/** Who did what in the admin console (viewing a user's chat, changing roles, deleting accounts, ...). */
+export const adminAudit = pgTable("admin_audit", {
+  id: serial("id").primaryKey(),
+  adminId: text("admin_id").notNull(),
+  action: text("action").notNull(),
+  targetType: text("target_type"),
+  targetId: text("target_id"),
+  detail: jsonb("detail").$type<Record<string, unknown>>(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [index("admin_audit_created").on(t.createdAt)]);

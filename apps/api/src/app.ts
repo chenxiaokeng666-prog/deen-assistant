@@ -10,24 +10,29 @@ import { AYAH_COUNTS, AYAH_RECITERS, ChatRequest, DEFAULT_RECITER, Locale, PICKE
 import { MAX_AUDIO_BYTES, METHOD_NAMES, calculateFaraid, calculateZakat, convertDate, geocode, getMetalPrices, getPassages, prayerTimes, qiblaDirection, ramadanCalendar, runAgent, runAgentStream, search, timeZoneFor, transcribeAudio, type MethodName } from "@deen/ai";
 import { createAuth, type Auth } from "./auth.js";
 import { createMailer, type Mailer } from "./mail.js";
+import { registerAdmin } from "./admin.js";
+import { recordError } from "./errors.js";
+import { createSettings, type Settings } from "./settings.js";
 import { review } from "./hifz.js";
 import { createLimiter } from "./ratelimit.js";
 
-type Env = { Variables: { userId: string } };
+type Env = { Variables: { userId: string; role: string } };
 
-export interface Deps { db: Db; auth?: Auth; agent?: typeof runAgent; agentStream?: typeof runAgentStream; mailer?: Mailer | null; transcribe?: typeof transcribeAudio }
+export interface Deps { db: Db; auth?: Auth; agent?: typeof runAgent; agentStream?: typeof runAgentStream; mailer?: Mailer | null; transcribe?: typeof transcribeAudio; settings?: Settings }
 
 export function createApp(deps: Deps) {
   const { db } = deps;
-  const auth = deps.auth ?? createAuth(db, deps.mailer === undefined ? createMailer() : deps.mailer);
+  const settings = deps.settings ?? createSettings(db);
+  const startedAt = Date.now();
+  const auth = deps.auth ?? createAuth(db, deps.mailer === undefined ? createMailer() : deps.mailer, settings);
   const agent = deps.agent ?? runAgent;
   const agentStream = deps.agentStream ?? runAgentStream;
   const transcribe = deps.transcribe ?? transcribeAudio;
   const app = new Hono<Env>();
-  const chatLimit = createLimiter(Number(process.env.CHAT_DAILY_LIMIT ?? 100), 24 * 60 * 60 * 1000); // legacy setting daily_chat_limit=100
+  const chatLimit = createLimiter(() => settings.get<number>("chat_daily_limit"), 24 * 60 * 60 * 1000); // editable in the admin console
   const anonLimit = createLimiter(120, 60 * 1000);
   const resetLimit = createLimiter(5, 60 * 60 * 1000); // password-reset requests per IP per hour
-  const voiceLimit = createLimiter(Number(process.env.VOICE_HOURLY_LIMIT ?? 60), 60 * 60 * 1000); // transcriptions per user per hour
+  const voiceLimit = createLimiter(() => settings.get<number>("voice_hourly_limit"), 60 * 60 * 1000); // transcriptions per user per hour
 
   // Compress JSON (a full surah is ~290 KB), but never the SSE stream: compression would buffer it.
   const gz = compress();
@@ -47,6 +52,9 @@ export function createApp(deps: Deps) {
   });
   app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
   app.get("/health", (c) => c.json({ ok: true }));
+  app.onError((err, c) => { recordError("api", err); return c.json({ error: "server_error" }, 500); });
+  // Maintenance / announcement banner (set in the admin console)
+  app.get("/v1/site-banner", (c) => { c.header("Cache-Control", "public, max-age=30"); return c.json({ message: settings.get<string>("maintenance_message") }); });
 
   // ---- public utilities ----
   const LocQ = { place: z.string().trim().min(2).max(120).optional(), lat: z.coerce.number().min(-90).max(90).optional(), lng: z.coerce.number().min(-180).max(180).optional(), tz: z.string().optional() };
@@ -185,7 +193,9 @@ export function createApp(deps: Deps) {
   authed.use("*", async (c, next) => {
     const s = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!s) return c.json({ error: "unauthorized" }, 401);
-    c.set("userId", s.user.id);
+    const [p] = await db.select({ role: profile.role, active: profile.isActive }).from(profile).where(eq(profile.userId, s.user.id));
+    if (p && p.active === false) return c.json({ error: "account_disabled" }, 403); // belt and braces: sessions are also revoked when an admin disables an account
+    c.set("userId", s.user.id); c.set("role", p?.role ?? "user");
     await next();
   });
 
@@ -279,7 +289,7 @@ export function createApp(deps: Deps) {
     const data = new Uint8Array(await c.req.arrayBuffer());
     if (data.byteLength < 800) return c.json({ text: "" }); // too short to contain speech
     try { return c.json({ text: await transcribe(data, type.replace(/^video\//, "audio/"), lang.success ? lang.data : undefined) }); }
-    catch (e) { console.error("transcribe error", (e as Error).message); return c.json({ error: "transcription_unavailable" }, 502); }
+    catch (e) { recordError("transcribe", e); return c.json({ error: "transcription_unavailable" }, 502); }
   });
 
   authed.post("/chat", async (c) => {
@@ -290,7 +300,7 @@ export function createApp(deps: Deps) {
       const messageId = await saveAssistant(p.chatId, r);
       return c.json({ chatId: p.chatId, messageId, answer: r.answer, followups: r.followups ?? [], citations: r.citations, audio: r.audio ?? [], locale: p.locale });
     } catch (e) {
-      console.error("agent error", (e as Error).message);
+      recordError("agent", e);
       return c.json({ error: "assistant_unavailable" }, 502);
     }
   });
@@ -313,7 +323,7 @@ export function createApp(deps: Deps) {
           await send("done", { messageId, answer: ev.answer, followups: ev.followups ?? [], citations: ev.citations, audio: ev.audio ?? [] });
         }
       } catch (e) {
-        console.error("agent stream error", (e as Error).message);
+        recordError("agent-stream", e);
         await send("error", { error: "assistant_unavailable" });
       }
     });
@@ -413,32 +423,7 @@ export function createApp(deps: Deps) {
     return c.json({ ok: true });
   });
 
-  // ---- admin (role admin / super-admin) ----
-  const adminOnly = async (c: Context<Env>) => {
-    const [p] = await db.select({ role: profile.role }).from(profile).where(eq(profile.userId, c.get("userId")));
-    return p?.role === "admin" || p?.role === "super-admin";
-  };
-  authed.get("/admin/stats", async (c) => {
-    if (!(await adminOnly(c))) return c.json({ error: "forbidden" }, 403);
-    const days = Math.min(365, Math.max(1, Number(c.req.query("days")) || 30));
-    const since = sql`now() - (${days} || ' days')::interval`;
-    const one = async (q: ReturnType<typeof sql>) => ((await db.execute(q)).rows as any[])[0] ?? {};
-    const perDay = (await db.execute(sql`select to_char(date_trunc('day', created_at), 'YYYY-MM-DD') as day, count(*) filter (where role='user')::int as questions, count(*) filter (where role='assistant')::int as answers from message where created_at > ${since} group by 1 order by 1`)).rows;
-    const perf = await one(sql`select count(*)::int as answers, round(avg(latency_ms))::int as avg_latency_ms, (percentile_cont(.5) within group (order by latency_ms))::int as p50_latency_ms, (percentile_cont(.9) within group (order by latency_ms))::int as p90_latency_ms, (percentile_cont(.5) within group (order by first_token_ms))::int as p50_first_token_ms, (percentile_cont(.9) within group (order by first_token_ms))::int as p90_first_token_ms, coalesce(sum(input_tokens),0)::bigint as input_tokens, coalesce(sum(output_tokens),0)::bigint as output_tokens from message where role='assistant' and latency_ms is not null and created_at > ${since}`);
-    const modes = (await db.execute(sql`select coalesce(retrieval,'unknown') as retrieval, count(*)::int as n from message where role='assistant' and latency_ms is not null and created_at > ${since} group by 1`)).rows;
-    const fb = await one(sql`select count(*) filter (where rating=1)::int as up, count(*) filter (where rating=-1)::int as down from feedback where created_at > ${since}`);
-    const users = await one(sql`select count(*)::int as total, count(*) filter (where created_at > ${since})::int as new_in_window from "user"`);
-    // A question is unanswered when the next visible message in its chat is not an assistant answer.
-    const unanswered = await one(sql`select count(*)::int as n from message q where q.role='user' and q.created_at > ${since} and coalesce((select n.role from message n where n.chat_id = q.chat_id and n.id > q.id and n.superseded_at is null order by n.id limit 1), 'none') <> 'assistant'`);
-    return c.json({ days, perDay, performance: perf, retrievalModes: modes, feedback: fb, users, unansweredQuestions: unanswered.n ?? 0 });
-  });
-  authed.get("/admin/reports", async (c) => {
-    if (!(await adminOnly(c))) return c.json({ error: "forbidden" }, 403);
-    const rows = await db.execute(sql`select f.id, f.created_at, f.reason, m.id as message_id, m.content as answer, m.citations, (m.superseded_at is not null) as regenerated,
-      (select q.content from message q where q.chat_id = m.chat_id and q.role='user' and q.id < m.id order by q.id desc limit 1) as question
-      from feedback f join message m on m.id = f.message_id where f.rating = -1 order by f.created_at desc limit 50`);
-    return c.json(rows.rows);
-  });
+  registerAdmin(authed, { db, settings, startedAt });
 
   app.route("/v1", authed);
   return app;

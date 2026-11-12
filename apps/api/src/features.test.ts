@@ -79,8 +79,8 @@ describe("telemetry, regenerate, feedback", () => {
     const [old] = await db.select().from(message).where(eq(message.id, done1.messageId));
     expect(old!.supersededAt).not.toBeNull(); expect(old!.inputTokens).toBe(100);
     await db.insert(profile).values({ userId: id, role: "admin" }).onConflictDoUpdate({ target: profile.userId, set: { role: "admin" } });
-    const reports = await (await app.request("/v1/admin/reports", { headers: h })).json();
-    expect(reports.find((r: any) => r.message_id === done1.messageId)).toMatchObject({ reason: "wrong ruling", regenerated: true });
+    const reports = (await (await app.request("/v1/admin/reports", { headers: h })).json()).items;
+    expect(reports.find((r: any) => r.messageId === done1.messageId)).toMatchObject({ reason: "wrong ruling", regenerated: true, status: "open" });
 
     // feedback can be withdrawn
     const newId = r2.at(-1)!.data.messageId;

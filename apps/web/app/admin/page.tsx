@@ -1,66 +1,58 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { PageShell } from "@/components/page-shell";
+import { Card, CardContent } from "@/components/ui/card";
 import { RequireAuth } from "@/components/require-auth";
+import { Audit } from "@/components/admin/Audit";
+import { Chats } from "@/components/admin/Chats";
+import { Insights } from "@/components/admin/Insights";
+import { Overview } from "@/components/admin/Overview";
+import { Reports } from "@/components/admin/Reports";
+import { Settings } from "@/components/admin/Settings";
+import { System } from "@/components/admin/System";
+import { Users } from "@/components/admin/Users";
 import { api } from "@/lib/api";
 
-interface Stats {
-  days: number; perDay: { day: string; questions: number; answers: number }[];
-  performance: { answers: number; avg_latency_ms: number | null; p50_latency_ms: number | null; p90_latency_ms: number | null; p50_first_token_ms: number | null; p90_first_token_ms: number | null; input_tokens: string; output_tokens: string };
-  retrievalModes: { retrieval: string; n: number }[]; feedback: { up: number; down: number }; users: { total: number; new_in_window: number }; unansweredQuestions: number;
-}
-interface Report { id: number; created_at: string; reason: string | null; message_id: number; answer: string; question: string | null }
-
-const sec = (ms: number | null) => (ms == null ? "–" : `${(ms / 1000).toFixed(1)}s`);
-const num = (v: string | number | null | undefined) => Number(v ?? 0).toLocaleString();
-
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return <Card><CardContent className="p-4"><p className="text-2xl font-bold text-primary">{value}</p><p className="text-sm">{label}</p>{hint && <p className="text-xs text-muted-foreground">{hint}</p>}</CardContent></Card>;
-}
+const TABS = ["overview", "users", "conversations", "reports", "insights", "system", "settings", "audit"] as const;
+type Tab = (typeof TABS)[number];
+const LABEL: Record<Tab, string> = { overview: "Overview", users: "Users", conversations: "Conversations", reports: "Reports", insights: "Insights", system: "System", settings: "Settings", audit: "Audit log" };
+const WITH_RANGE: Tab[] = ["overview", "insights"];
 
 function Inner() {
-  const [days, setDays] = useState(30);
-  const [s, setS] = useState<Stats | null>(null);
-  const [reports, setReports] = useState<Report[]>([]);
+  const [me, setMe] = useState<{ id: string; role?: string } | null>(null);
   const [denied, setDenied] = useState(false);
-  useEffect(() => {
-    api<Stats>(`/v1/admin/stats?days=${days}`).then(setS).catch((e) => e?.status === 403 && setDenied(true));
-    api<Report[]>("/v1/admin/reports").then(setReports).catch(() => {});
-  }, [days]);
+  const [tab, setTab] = useState<Tab>("overview");
+  const [days, setDays] = useState(30);
+  const [chat, setChat] = useState<string | null>(null);
 
-  if (denied) return <PageShell title="Admin"><Card><CardContent className="p-6 text-muted-foreground">You do not have access to this page.</CardContent></Card></PageShell>;
-  if (!s) return <PageShell title="Admin"><p className="text-muted-foreground">Loading…</p></PageShell>;
-  const max = Math.max(1, ...s.perDay.map((d) => d.questions));
-  const p = s.performance;
+  useEffect(() => {
+    api<{ id: string; role?: string }>("/v1/me").then(async (m) => {
+      await api("/v1/admin/system"); // 403 for non-admins
+      setMe(m);
+    }).catch(() => setDenied(true));
+    const h = window.location.hash.slice(1) as Tab;
+    if (TABS.includes(h)) setTab(h);
+  }, []);
+  const go = (t: Tab) => { setTab(t); setChat(null); window.history.replaceState(null, "", `#${t}`); };
+  const openChat = (id: string) => { setTab("conversations"); setChat(id); };
+
+  if (denied) return <div className="container max-w-3xl mx-auto p-4 py-8"><Card><CardContent className="p-6 text-muted-foreground">You do not have access to this page.</CardContent></Card></div>;
+  if (!me) return <div className="container max-w-3xl mx-auto p-4 py-8 text-muted-foreground">Loading…</div>;
+  const isSuper = me.role === "super-admin";
   return (
-    <PageShell title="Admin" description={`Usage and quality, last ${s.days} days`}>
-      <div className="flex gap-2">{[7, 30, 90].map((d) => <button key={d} onClick={() => setDays(d)} className={`rounded-full border px-3 py-1 text-sm ${days === d ? "border-primary text-primary" : "text-muted-foreground"}`}>{d} days</button>)}</div>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Stat label="Answers" value={num(p.answers)} hint="with telemetry" />
-        <Stat label="Time to first text" value={sec(p.p50_first_token_ms)} hint={`p90 ${sec(p.p90_first_token_ms)}`} />
-        <Stat label="Full answer" value={sec(p.p50_latency_ms)} hint={`p90 ${sec(p.p90_latency_ms)}`} />
-        <Stat label="Unanswered questions" value={num(s.unansweredQuestions)} hint="no answer saved" />
-        <Stat label="Helpful" value={num(s.feedback.up)} /><Stat label="Not helpful" value={num(s.feedback.down)} />
-        <Stat label="Users" value={num(s.users.total)} hint={`${num(s.users.new_in_window)} new`} />
-        <Stat label="Tokens in / out" value={`${num(p.input_tokens)} / ${num(p.output_tokens)}`} />
-      </div>
-      <Card><CardHeader><CardTitle className="text-base">Questions per day</CardTitle></CardHeader><CardContent>
-        <div className="flex h-28 items-end gap-0.5" role="img" aria-label="Questions per day">{s.perDay.map((d) => <div key={d.day} title={`${d.day}: ${d.questions}`} className="flex-1 rounded-t bg-primary/70" style={{ height: `${Math.max(4, (d.questions / max) * 100)}%` }} />)}</div>
-        {s.retrievalModes.length > 0 && <p className="mt-3 text-xs text-muted-foreground">Retrieval: {s.retrievalModes.map((m) => `${m.retrieval} ${m.n}`).join(" · ")}</p>}
-      </CardContent></Card>
-      <Card><CardHeader><CardTitle className="text-base">Reported answers</CardTitle><CardDescription>Thumbs-down feedback, newest first</CardDescription></CardHeader><CardContent className="space-y-4">
-        {reports.length === 0 && <p className="text-sm text-muted-foreground">No reports.</p>}
-        {reports.map((r) => (
-          <div key={r.id} className="rounded-lg border p-3 text-sm space-y-1">
-            <p className="text-xs text-muted-foreground">{new Date(r.created_at).toLocaleString()}</p>
-            {r.question && <p><b>Q:</b> {r.question}</p>}
-            <p className="line-clamp-4"><b>A:</b> {r.answer}</p>
-            {r.reason && <p className="text-destructive"><b>Reason:</b> {r.reason}</p>}
-          </div>
-        ))}
-      </CardContent></Card>
-    </PageShell>
+    <div className="container max-w-5xl mx-auto p-4 py-8 space-y-5">
+      <div className="space-y-1"><h1 className="text-2xl md:text-3xl font-bold text-primary">Admin console</h1><p className="text-muted-foreground">Monitor usage, review conversations and manage users. Reading a user&apos;s conversation is recorded in the audit log.</p></div>
+      <nav className="flex flex-wrap gap-2" aria-label="Admin sections">{TABS.map((t) => <button key={t} onClick={() => go(t)} aria-current={tab === t} className={`rounded-full border px-3 py-1 text-sm ${tab === t ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted"}`}>{LABEL[t]}</button>)}</nav>
+      {WITH_RANGE.includes(tab) && <div className="flex gap-2">{[7, 30, 90].map((d) => <button key={d} onClick={() => setDays(d)} className={`rounded-full border px-3 py-1 text-sm ${days === d ? "border-primary text-primary" : "text-muted-foreground"}`}>{d} days</button>)}</div>}
+      {tab === "overview" && <Overview days={days} />}
+      {tab === "users" && <Users me={me.id} isSuper={isSuper} openChat={openChat} />}
+      {tab === "conversations" && <Chats open={chat} setOpen={setChat} />}
+      {tab === "reports" && <Reports openChat={openChat} />}
+      {tab === "insights" && <Insights days={days} openChat={openChat} />}
+      {tab === "system" && <System />}
+      {tab === "settings" && <Settings isSuper={isSuper} />}
+      {tab === "audit" && <Audit />}
+    </div>
   );
 }
-export default function Admin() { return <RequireAuth><Inner /></RequireAuth>; }
+
+export default function AdminPage() { return <RequireAuth><Inner /></RequireAuth>; }

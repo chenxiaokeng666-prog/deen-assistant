@@ -16,6 +16,10 @@ export async function embedQuery(text: string): Promise<Float32Array> {
   return Float32Array.from(j.embedding.values);
 }
 
+let indexCount = 0;
+/** For the admin System page: whether the in-memory retrieval index is loaded and how many passages it holds. */
+export const indexStatus = () => ({ loaded: indexCount > 0, passages: indexCount });
+
 interface Index { refs: string[]; mat: Float32Array; dim: number; norms: Float32Array }
 let indexPromise: Promise<Index> | null = null;
 
@@ -49,6 +53,7 @@ function loadIndex(db: Db): Promise<Index> {
       }
       lastId = rows[rows.length - 1]!.id;
     }
+    indexCount = refs.length;
     console.log(`retrieval index ready: ${refs.length} passages in ${((Date.now() - t0) / 1000).toFixed(1)}s, ${(mat.byteLength / 1048576).toFixed(0)} MB`);
     return { refs, mat: mat.slice(0, refs.length * dim), dim, norms: Float32Array.from(norms) }; // slice copies: drops the doubling slack
   })().catch((e) => { indexPromise = null; throw e; });
