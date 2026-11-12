@@ -17,7 +17,7 @@ export interface StreamHandlers {
   onStatus?: (tool: string) => void;
   onDelta?: (text: string) => void;
   onReset?: () => void;
-  onDone?: (d: { messageId?: number; answer: string; followups?: string[]; citations: any[] }) => void;
+  onDone?: (d: { messageId?: number; answer: string; followups?: string[]; citations: any[]; audio?: any[] }) => void;
 }
 
 /** POST /v1/chat/stream and read Server-Sent Events (EventSource is GET-only). Resolves when the stream ends. */

@@ -55,8 +55,8 @@ export function pickStarters(locale: Locale, now: Date, hijri?: { month: number;
 export function EmptyState({ locale, onPick, children }: { locale: Locale; onPick: (text: string) => void; children: React.ReactNode }) {
   const [hijri, setHijri] = useState<{ month: number; day: number } | null>(null);
   const [ayah, setAyah] = useState<Source | null>(null);
-  useEffect(() => { api<{ month: number; day: number }>("/v1/hijri").then(setHijri).catch(() => {}); }, []);
-  useEffect(() => { setAyah(null); api<Source>(`/v1/daily-ayah?lang=${locale}`).then(setAyah).catch(() => {}); }, [locale]);
+  useEffect(() => { api<{ month: number; day: number }>("/v1/hijri").then((h) => { if (Number.isInteger(h?.month)) setHijri(h); }).catch(() => {}); }, []);
+  useEffect(() => { setAyah(null); api<Source>(`/v1/daily-ayah?lang=${locale}`).then((a) => { if (a?.ref && a.text) setAyah(a); }).catch(() => {}); }, [locale]);
   const starters = pickStarters(locale, new Date(), hijri);
 
   return (

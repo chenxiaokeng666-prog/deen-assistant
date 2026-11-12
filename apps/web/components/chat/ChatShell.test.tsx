@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { StreamHandlers } from "@/lib/api";
+import { media } from "../../test/setup";
 
 const h = vi.hoisted(() => ({
   session: { data: { user: { name: "Test User", image: null } } as any, isPending: false },
@@ -12,7 +13,7 @@ vi.mock("@/lib/auth-client", () => ({ authClient: { useSession: () => h.session 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push }) }));
 vi.mock("next/link", () => ({ default: ({ children, href }: any) => <a href={href}>{children}</a> }));
 vi.mock("sonner", () => ({ toast: h.toast }));
-vi.mock("@/lib/api", () => ({ api: h.api, streamChat: h.streamChat }));
+vi.mock("@/lib/api", () => ({ api: h.api, streamChat: h.streamChat, API: "" }));
 vi.mock("@/lib/i18n", () => ({ useI18n: () => ({ locale: "en", setLocale: vi.fn(), t: (k: string) => k }) }));
 
 import ChatShell from "./ChatShell";
@@ -134,6 +135,57 @@ describe("ChatShell", () => {
     expect(within(screen.getByRole("region", { name: "Sources" })).getByText("Establish prayer and give zakat")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Not helpful" })).toHaveAttribute("aria-pressed", "true"); // earlier thumbs-down is remembered
     expect(screen.getByRole("button", { name: "Who pays zakat?" })).toBeInTheDocument(); // last answer keeps its follow-ups
+  });
+
+  describe("voice questions", () => {
+    class Rec { static isTypeSupported = () => true; state = "inactive"; mimeType = "audio/webm"; ondataavailable: any; onstop: any; constructor(public s: any) {} start() { this.state = "recording"; } stop() { this.state = "inactive"; this.ondataavailable?.({ data: new Blob([new Uint8Array(4000)]) }); this.onstop?.(); } }
+    const setupMic = (text: string) => {
+      Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] })) }, configurable: true });
+      vi.stubGlobal("MediaRecorder", Rec);
+      const f = vi.fn(async () => new Response(JSON.stringify({ text }), { status: 200 })); vi.stubGlobal("fetch", f); return f;
+    };
+    it("puts the transcript in the question box for review and does NOT send it", async () => {
+      const f = setupMic("What breaks the fast?"); render(<ChatShell />);
+      await userEvent.click(screen.getByRole("button", { name: "Start voice question" }));
+      expect(await screen.findByRole("status")).toHaveTextContent("Listening");
+      await userEvent.click(screen.getByRole("button", { name: "Stop recording and transcribe" }));
+      await waitFor(() => expect(screen.getByLabelText("Your question")).toHaveValue("What breaks the fast?"));
+      expect(f).toHaveBeenCalledWith(expect.stringContaining("/v1/transcribe?lang=en"), expect.anything());
+      expect(h.streamChat).not.toHaveBeenCalled(); // the user decides when to send
+      await userEvent.click(screen.getByRole("button", { name: "Start voice question" })); await userEvent.click(await screen.findByRole("button", { name: "Stop recording and transcribe" }));
+      await waitFor(() => expect(screen.getByLabelText("Your question")).toHaveValue("What breaks the fast? What breaks the fast?")); // a second clip is appended
+      vi.unstubAllGlobals();
+    });
+    it("explains an unsupported browser", async () => {
+      Object.defineProperty(navigator, "mediaDevices", { value: undefined, configurable: true }); render(<ChatShell />);
+      await userEvent.click(screen.getByRole("button", { name: "Start voice question" }));
+      await waitFor(() => expect(h.toast.error).toHaveBeenCalledWith("Voice input is not supported in this browser."));
+    });
+  });
+
+  it("plays a requested recitation inside the streamed answer", async () => {
+    render(<ChatShell />);
+    const s = controllableStream();
+    await ask("Play Surah Al-Fatihah");
+    await s.emit((hd) => { hd.onMeta?.({ chatId: "c-audio" }); hd.onStatus?.("play_quran_audio"); });
+    expect(await screen.findByText(/Preparing the recitation/)).toBeInTheDocument();
+    await s.emit((hd) => hd.onDone?.({ messageId: 9, answer: "Playing Surah Al-Fatihah.", followups: [], citations: [],
+      audio: [{ kind: "surah", surah: 1, title: "Surah Al-Fatihah", reciter: "Mishary Rashid Alafasy", url: "https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/1.mp3" }] }));
+    await s.finish();
+    expect(await screen.findByRole("group", { name: "Audio: Surah Al-Fatihah" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Play" }));
+    expect(media.played).toContain("https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/1.mp3");
+  });
+
+  it("restores recitations when an old conversation is opened", async () => {
+    h.api.mockImplementation(async (path: string) => {
+      if (path === "/v1/chats") return CHATS;
+      if (path.startsWith("/v1/chats/c-old")) return { chat: CHATS[0], messages: [{ id: 1, role: "user", content: "Play Yasin" }, { id: 2, role: "assistant", content: "Playing Surah Ya-Sin.", sources: [], rating: 0, audio: [{ kind: "surah", surah: 36, title: "Surah Ya-Sin", reciter: "Alafasy", url: "https://cdn/36.mp3" }] }] };
+      return {};
+    });
+    render(<ChatShell />);
+    await userEvent.click(await screen.findByRole("button", { name: "Old question about zakat" }));
+    expect(await screen.findByRole("group", { name: "Audio: Surah Ya-Sin" })).toBeInTheDocument();
   });
 
   it("saves feedback through the API and rolls it back if saving fails", async () => {

@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { PageShell } from "@/components/page-shell";
 import { RequireAuth } from "@/components/require-auth";
 import { SourceCard, type Source } from "@/components/source-card";
+import { PlayAyahButton } from "@/components/audio/PlayAyahButton";
 import { api } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
@@ -28,7 +29,7 @@ function HifzInner() {
       {!cur ? <Card><CardContent className="p-6 text-muted-foreground">{t("noDue")}</CardContent></Card> : (
         <>
           <p className="text-sm text-muted-foreground">{t("due")}: <b className="text-primary">{due.length}</b></p>
-          <Card><CardContent className="p-4 font-medium">Quran {cur.surah}:{cur.ayah}</CardContent></Card>
+          <Card><CardContent className="flex items-center justify-between p-4 font-medium">Quran {cur.surah}:{cur.ayah}<PlayAyahButton surah={cur.surah} ayah={cur.ayah} className="h-8 gap-1 px-2" /></CardContent></Card>
           {shown && passage ? <SourceCard s={passage} /> : <Button onClick={() => setShown(true)} variant="outline" className="gap-2"><Eye className="h-4 w-4" />Show</Button>}
           {shown && <div className="flex gap-2"><Button variant="outline" onClick={() => grade(1)}>{t("again")}</Button><Button variant="outline" onClick={() => grade(4)}>{t("good")}</Button><Button onClick={() => grade(5)}>{t("easy")}</Button></div>}
         </>

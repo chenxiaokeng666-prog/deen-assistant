@@ -13,6 +13,8 @@ import { EmptyState } from "@/components/chat/EmptyState";
 import ThinkingStatus, { TOOL_STATUS } from "@/components/chat/ThinkingStatus";
 import { Sidebar } from "@/components/chat/Sidebar";
 import { LogoMark } from "@/components/logo";
+import { ProfilePrompt } from "@/components/profile-prompt";
+import { useVoiceInput, type VoiceError } from "@/hooks/use-voice-input";
 import { api, streamChat } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { EVENTS } from "@/lib/constants";
@@ -39,7 +41,6 @@ export default function ChatShell() {
   const [lang, setLangState] = useState<ChatLang>("auto");
   const [drawer, setDrawer] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ChatRow | null>(null);
-  const [showVoice, setShowVoice] = useState(false);
   const [atBottom, setAtBottom] = useState(true);
   const chatIdRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -56,6 +57,14 @@ export default function ChatShell() {
     api<ChatRow[]>("/v1/chats").then(setChats).catch(() => {}).finally(() => setChatsLoading(false));
   }, [user]);
 
+  const VOICE_MESSAGES: Record<VoiceError, string> = {
+    unsupported: "Voice input is not supported in this browser.", denied: "Microphone access is blocked. Allow it in your browser settings and try again.",
+    empty: "I could not hear anything. Please try again.", signin: "Please sign in to use voice questions.", limit: "Voice limit reached. Please try again later.",
+    toolong: "That recording is too long (about one minute at most).", failed: "Could not transcribe that. Please try again.",
+  };
+  // The transcript goes into the question box for the user to review; it is never sent automatically.
+  const voice = useVoiceInput({ lang: lang === "auto" ? locale : lang, onText: (t) => setInput((v) => (v.trim() ? `${v.trim()} ${t}` : t)), onError: (e) => toast.error(VOICE_MESSAGES[e]) });
+
   const newChat = useCallback(() => {
     abortRef.current?.abort(); chatIdRef.current = null; setActiveId(null); setMessages([]); setInput(""); setDrawer(false);
     window.history.replaceState(null, "", urlFor(null));
@@ -66,9 +75,9 @@ export default function ChatShell() {
   const openChat = useCallback(async (id: string) => {
     abortRef.current?.abort(); setDrawer(false);
     try {
-      const r = await api<{ chat: ChatRow; messages: { id: number; role: "user" | "assistant"; content: string; followups?: string[]; rating?: 1 | -1 | 0; sources?: Source[] }[] }>(`/v1/chats/${id}?lang=${locale}`);
+      const r = await api<{ chat: ChatRow; messages: { id: number; role: "user" | "assistant"; content: string; followups?: string[]; rating?: 1 | -1 | 0; sources?: Source[]; audio?: Msg["audio"] }[] }>(`/v1/chats/${id}?lang=${locale}`);
       chatIdRef.current = id; setActiveId(id); stick.current = true;
-      setMessages(r.messages.map((m, i, all) => ({ id: `db-${m.id}`, dbId: m.id, role: m.role, content: m.content, citations: m.sources ?? [], rating: m.rating ?? 0, followups: i === all.length - 1 ? m.followups : undefined })));
+      setMessages(r.messages.map((m, i, all) => ({ id: `db-${m.id}`, dbId: m.id, role: m.role, content: m.content, citations: m.sources ?? [], audio: m.audio ?? [], rating: m.rating ?? 0, followups: i === all.length - 1 ? m.followups : undefined })));
       window.history.replaceState(null, "", urlFor(id));
     } catch { toast.error("Could not load this conversation"); }
   }, [locale]);
@@ -106,7 +115,7 @@ export default function ChatShell() {
         onDelta: (t) => upsertAssistant(aid, (m) => ({ id: aid, role: "assistant", content: (m?.content ?? "") + t, streaming: true })),
         onReset: () => upsertAssistant(aid, () => null),
         // The verified answer replaces the streamed text (unverifiable citations were stripped server-side).
-        onDone: (d) => upsertAssistant(aid, () => ({ id: aid, dbId: d.messageId, role: "assistant", content: d.answer, citations: d.citations, followups: d.followups ?? [], rating: 0 })),
+        onDone: (d) => upsertAssistant(aid, () => ({ id: aid, dbId: d.messageId, role: "assistant", content: d.answer, citations: d.citations, audio: d.audio ?? [], followups: d.followups ?? [], rating: 0 })),
       }, ctrl.signal);
     } catch (ex: any) {
       upsertAssistant(aid, () => null);
@@ -144,7 +153,7 @@ export default function ChatShell() {
   const title = chats.find((c) => c.id === activeId)?.title ?? "New chat";
 
   const composer = (
-    <Composer value={input} onChange={setInput} onSubmit={() => void send(input)} onStop={() => abortRef.current?.abort()} onVoice={() => setShowVoice(true)} busy={busy} lang={lang} onLang={setLang} autoFocus={showEmpty} />
+    <Composer value={input} onChange={setInput} onSubmit={() => void send(input)} onStop={() => abortRef.current?.abort()} voice={{ state: voice.state, seconds: voice.seconds, onStart: () => void voice.start(), onStop: voice.stop, onCancel: voice.cancel }} busy={busy} lang={lang} onLang={setLang} autoFocus={showEmpty} />
   );
   const sidebar = <Sidebar chats={chats} activeId={activeId} loggedIn={!!user} loading={chatsLoading} onSelect={(id) => void openChat(id)} onNew={newChat} onDelete={setDeleteTarget} />;
 
@@ -194,6 +203,7 @@ export default function ChatShell() {
         )}
       </section>
 
+      {user && <ProfilePrompt />}
       <Sheet open={drawer} onOpenChange={setDrawer}>
         <SheetContent side="left" className="w-80 p-0"><SheetHeader className="p-4 pb-0"><SheetTitle>Chats</SheetTitle></SheetHeader>{sidebar}</SheetContent>
       </Sheet>
@@ -201,10 +211,6 @@ export default function ChatShell() {
       <Dialog open={!!deleteTarget} onOpenChange={(o) => !o && setDeleteTarget(null)}>
         <DialogContent><DialogHeader><DialogTitle>Delete this conversation?</DialogTitle><DialogDescription>“{deleteTarget?.title}” and its answers will be removed. This cannot be undone.</DialogDescription></DialogHeader>
           <DialogFooter><Button variant="outline" onClick={() => setDeleteTarget(null)}>Cancel</Button><Button variant="destructive" onClick={() => void confirmDelete()}>Delete</Button></DialogFooter></DialogContent>
-      </Dialog>
-      <Dialog open={showVoice} onOpenChange={setShowVoice}>
-        <DialogContent><DialogHeader><DialogTitle>Voice Messages Not Available</DialogTitle><DialogDescription>We apologize, but voice message functionality is currently not available. We are working on implementing this feature and will make it available soon.</DialogDescription></DialogHeader>
-          <DialogFooter><Button onClick={() => setShowVoice(false)}>OK</Button></DialogFooter></DialogContent>
       </Dialog>
     </div>
   );

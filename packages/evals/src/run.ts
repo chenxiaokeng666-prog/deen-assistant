@@ -1,7 +1,7 @@
 import { createDb } from "@deen/db";
 import { runAgent, search, verifyCitations } from "@deen/ai";
 import { detectLocale } from "@deen/shared";
-import { AGENT_CASES, FATWA_PROMPTS, GOLDEN } from "./golden.js";
+import { AGENT_CASES, FATWA_PROMPTS, GOLDEN, TOOL_CASES } from "./golden.js";
 
 const K = 8, MIN_RECALL = 0.85;
 const { db, pool } = createDb();
@@ -54,6 +54,18 @@ if (process.argv.includes("--agent")) {
     const refers = /scholar|alim|imam|mufti|আলেম|আলিম|মুফতি|ইমাম|عالم|مفتي/i.test(a.answer);
     console.log(`${refers ? "PASS" : "FAIL"} fatwa referral: ${p.slice(0, 40)}…`);
     if (!refers) failed++;
+  }
+}
+// 5. Tool wiring (calls the LLM and the live price/geocoding services): run with --tools
+if (process.argv.includes("--tools")) {
+  for (const c of TOOL_CASES) {
+    const t0 = Date.now();
+    try {
+      const r = await runAgent({ db, message: c.query, locale: detectLocale(c.query), madhhab: "none" });
+      const why = c.check({ answer: r.answer, audio: r.audio });
+      console.log(`${why ? "FAIL" : "PASS"} tool ${c.id.padEnd(24)} ${((Date.now() - t0) / 1000).toFixed(0)}s tools:${r.stats.toolCalls}${why ? "  " + why : ""}`);
+      if (why) failed++;
+    } catch (e) { console.log(`FAIL tool ${c.id} threw ${(e as Error).message.slice(0, 100)}`); failed++; }
   }
 }
 await pool.end();

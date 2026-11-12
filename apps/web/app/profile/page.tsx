@@ -12,13 +12,17 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { authClient } from "@/lib/auth-client";
 import { hardNavigate } from "@/lib/auth-nav";
 import { api } from "@/lib/api";
+import { geocodeSafe, rememberPlace } from "@/lib/geo";
+import { ReciterSelect } from "@/components/audio/ReciterSelect";
+import { useReciter } from "@/hooks/use-reciter";
 import { useI18n, type Locale } from "@/lib/i18n";
 
-interface Me { name: string; email: string | null; image: string | null; locale: Locale; madhhab: string; gender: string | null; address: string | null }
+interface Me { name: string; email: string | null; image: string | null; locale: Locale; madhhab: string; gender: string | null; address: string | null; placeName?: string | null }
 const sel = "flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function Inner() {
   const { setLocale } = useI18n();
+  const { list: reciters, reciter, setReciter } = useReciter();
   const [delOpen, setDelOpen] = useState(false); const [delText, setDelText] = useState(""); const [delBusy, setDelBusy] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,7 +33,10 @@ function Inner() {
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true);
     try {
-      await api("/v1/me", { method: "PUT", json: { name: me!.name, locale: me!.locale, madhhab: me!.madhhab, gender: me!.gender || null, address: me!.address || null } });
+      // Resolve the typed location so prayer times and Ramadan open at the right place (best effort: saving never fails because of it)
+      const g = me!.address ? await geocodeSafe(me!.address) : null; if (g) rememberPlace(g);
+      await api("/v1/me", { method: "PUT", json: { name: me!.name, locale: me!.locale, madhhab: me!.madhhab, gender: me!.gender || null, address: me!.address || null, ...(g ? { latitude: g.lat, longitude: g.lng, placeName: g.name } : {}) } });
+      if (g) set("placeName", g.name);
       setLocale(me!.locale); toast.success("Profile updated");
     } catch { toast.error("Could not save your profile"); } finally { setBusy(false); }
   }
@@ -60,7 +67,8 @@ function Inner() {
               <select id="madhhab" className={sel} value={me.madhhab} onChange={(e) => set("madhhab", e.target.value)}>
                 <option value="none">Prefer not to say</option><option value="hanafi">Hanafi</option><option value="shafii">Shafi&apos;i</option><option value="maliki">Maliki</option><option value="hanbali">Hanbali</option><option value="jafari">Ja&apos;fari</option>
               </select></div>
-            <div className="space-y-2"><Label htmlFor="address">Address</Label><Input id="address" value={me.address ?? ""} onChange={(e) => set("address", e.target.value)} className="h-11" maxLength={200} /></div>
+            <div className="space-y-2"><Label htmlFor="address">Location (city or area)</Label><Input id="address" value={me.address ?? ""} onChange={(e) => set("address", e.target.value)} className="h-11" maxLength={200} placeholder="e.g. Dhaka" />{me.placeName && <p className="text-xs text-muted-foreground">Prayer times use: {me.placeName}</p>}</div>
+            <ReciterSelect value={reciter} onChange={setReciter} reciters={reciters} label="Preferred reciter" />
             <Button type="submit" className="w-full h-11" disabled={busy}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save changes</Button>
           </form>
         </CardContent>

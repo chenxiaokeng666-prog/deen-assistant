@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ShareMenu } from "@/components/share-menu";
+import { PlayAyahButton } from "@/components/audio/PlayAyahButton";
 import { api } from "@/lib/api";
 import { refLabel } from "@/lib/refs";
 import { cn } from "@/lib/utils";
@@ -28,6 +29,7 @@ export function SourceCard({ s, compact = false }: { s: Source; compact?: boolea
       <div className="flex items-center justify-between text-sm gap-2">
         <strong className="text-primary">{labelFor(s.ref)}{s.grade ? ` · ${s.grade}` : ""}</strong>
         <span className="flex items-center">
+          {s.ref.startsWith("quran:") && <PlayAyahButton surah={Number(s.ref.split(":")[1])} ayah={Number(s.ref.split(":")[2])} />}
           <ShareMenu text={shareText} url={shareUrl(s.ref)} className="h-7 px-2" />
           <Button variant="ghost" size="sm" className="h-7 px-2" aria-label={saved ? "Saved" : "Save"} onClick={async () => {
             try { await api("/v1/bookmarks", { method: "PUT", json: { ref: s.ref } }); setSaved(true); toast.success("Saved"); } catch { toast.error("Sign in to save"); }

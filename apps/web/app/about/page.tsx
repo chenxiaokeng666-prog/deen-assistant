@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { ArrowRight, BookOpen, Calculator, CalendarDays, Check, Clock, Globe, Heart, History, Languages, Mic, Quote, Search, ShieldCheck, Sparkles, Volume2 } from "lucide-react";
+import { ArrowRight, BookOpen, Calculator, Check, Clock, Globe, Heart, History, Languages, Mic, Quote, Search, ShieldCheck, Sparkles, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHero, Section } from "@/components/page-hero";
@@ -21,14 +21,16 @@ const steps = [
 
 const features = [
   { icon: Quote, title: "Cited answers", items: ["References to the Quran and authentic Hadith", "Original Arabic shown with a translation, from Bukhari, Muslim, Abu Dawud, Tirmidhi, Nasa'i and Ibn Majah", "Hadith grading displayed where the source provides it", "Notes when scholars differ, based on your madhhab preference"] },
-  { icon: Languages, title: "Multilingual", items: ["Bengali, English and Arabic", "Quran translations in all three languages", "Right-to-left layout for Arabic"] },
-  { icon: BookOpen, title: "Quran reader", items: ["All 114 surahs with translation", "Save verses and hadith for later", "Works offline once a surah has been opened", "Share any verse by WhatsApp, link or copy"] },
-  { icon: Clock, title: "Prayer times & Qibla", items: ["Times calculated for your location", "Qibla direction", "Hijri date converter"] },
-  { icon: Calculator, title: "Zakat & Faraid", items: ["Zakat on cash, gold, silver, investments and business assets, after debts and nisab", "Inheritance shares for spouse, parents, sons and daughters"] },
-  { icon: History, title: "Hifz, history & saved", items: ["Spaced-repetition review for verses you memorize", "Your conversations are kept in a sidebar so you can return to them, and you can regenerate or rate any answer", "Bookmarks across the Quran and Hadith"] },
+  { icon: Volume2, title: "Quran recitation", items: ["Ask \"Play Surah Al-Kahf\" and listen right in the chat", "150+ reciters, including Mishary Alafasy and Abdul Basit", "Verse-by-verse playback that follows along on the page", "Play any cited verse with one tap"] },
+  { icon: Languages, title: "Multilingual", items: ["Bengali, English and Arabic, including questions typed in Bangla with English letters", "Quran translations in all three languages", "Right-to-left layout for Arabic"] },
+  { icon: Mic, title: "Voice questions", items: ["Speak your question in Bengali, English or Arabic", "The transcript is placed in the box so you can check it before sending"] },
+  { icon: BookOpen, title: "Quran reader", items: ["All 114 surahs with translation", "Save verses and hadith for later", "Share any verse by WhatsApp, link or copy"] },
+  { icon: Clock, title: "Prayer, Ramadan & calendar", items: ["Prayer times for any city, with the calculation method local to your region", "Ramadan timetable: sehri and iftar for every day", "Hijri and Gregorian dates, converted both ways", "Qibla direction"] },
+  { icon: Calculator, title: "Zakat & Faraid", items: ["A guided zakat calculator with live gold and silver prices in your currency", "Covers savings, gold and silver, business, property, farming and mining, minus debts", "Follows your madhhab for nisab and jewelry, and checks the holding year", "Inheritance shares for spouse, parents, sons and daughters"] },
+  { icon: History, title: "History, feedback & saved", items: ["Your conversations are kept in a sidebar so you can return to them, regenerate or rate any answer", "Hifz review with spaced repetition", "Bookmarks across the Quran and Hadith"] },
 ];
 
-const soon = [{ icon: Volume2, text: "Quran recitation audio" }, { icon: Mic, text: "Voice questions" }, { icon: CalendarDays, text: "Ramadan planner" }];
+const soon = [{ icon: BookOpen, text: "Tafsir (Quran commentary)" }, { icon: Volume2, text: "Listen to answers read aloud" }, { icon: Search, text: "More hadith collections" }];
 
 export default function AboutPage() {
   return (

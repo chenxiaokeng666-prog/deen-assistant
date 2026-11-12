@@ -35,7 +35,7 @@ export default function PrivacyPage() {
         <Block id="collect" icon={Database} title="Data we collect">
           <ul>
             <li><strong>Account information:</strong> your name and email address, and, if you sign in with Google or GitHub, your profile picture and the provider&apos;s account identifier. For email accounts we store a hashed password, never the password itself.</li>
-            <li><strong>Optional profile details:</strong> language, madhhab preference, gender and address, only if you provide them.</li>
+            <li><strong>Optional profile details:</strong> language, madhhab preference, preferred reciter, gender and location, only if you provide them.</li>
             <li><strong>Your content:</strong> your questions and the answers, saved conversations, bookmarks and Hifz progress.</li>
             <li><strong>Feedback:</strong> thumbs up or down on an answer and any reason you type. We use it to find and fix wrong answers.</li>
             <li><strong>Service metrics:</strong> for each answer we record the model used, token counts and response time (not your name or email) to monitor quality and cost.</li>
@@ -46,6 +46,12 @@ export default function PrivacyPage() {
         <Block id="ai" icon={Eye} title="How the AI uses your questions">
           <p>To answer, we send your question, the recent messages of the same conversation, your selected language and madhhab preference to Google&apos;s Gemini API. We also send the text of your search query to Google to find relevant passages. <strong>We do not send your name or email address</strong> to the AI service.</p>
           <p>Quran and Hadith passages come from our own library. Please avoid putting sensitive personal details in your questions.</p>
+          <ul>
+            <li><strong>Voice questions:</strong> if you use the microphone, the recording is sent to Google for transcription when you stop recording. We do not store the audio, only the text you choose to send.</li>
+            <li><strong>Places:</strong> to find prayer times, the place name you type (for example “Dhaka”) is sent to OpenStreetMap&apos;s Nominatim service to look up coordinates. If you save a location in your profile, we store the place name and coordinates.</li>
+            <li><strong>Recitation audio:</strong> when you play a recitation, your browser downloads the audio from the islamic.network content network, which can see your IP address as for any web request.</li>
+            <li><strong>Prices:</strong> zakat uses gold and silver prices fetched by our server from public price services; no information about you is sent.</li>
+          </ul>
         </Block>
 
         <Block id="use" icon={Server} title="How we use data">
@@ -69,7 +75,8 @@ export default function PrivacyPage() {
         <Block id="sharing" icon={Share2} title="Sharing & service providers">
           <p>We do not sell your personal information. Data is shared only with the providers needed to run the service, and where the law requires:</p>
           <ul>
-            <li><strong>Google:</strong> Gemini API (answers and search), Google Sign-In, and AdSense.</li>
+            <li><strong>Google:</strong> Gemini API (answers, search and voice transcription), Google Sign-In, and AdSense.</li>
+            <li><strong>OpenStreetMap and islamic.network:</strong> place lookup and recitation audio, as described above.</li>
             <li><strong>GitHub:</strong> if you choose to sign in with GitHub.</li>
             <li><strong>Email delivery:</strong> a mail provider (Gmail SMTP) delivers password-reset emails to the address you give us.</li>
             <li><strong>Authorities:</strong> when legally required, or to protect our rights, users or the public.</li>

@@ -86,4 +86,12 @@ describe("AnswerCard", () => {
     const { container } = render(<AnswerCard {...props({ msg: { ...base, content: 'Hi <img src=x onerror="alert(1)"> <script>alert(2)</script>', citations: [] } })} />);
     expect(container.querySelector("img")).toBeNull(); expect(container.querySelector("script")).toBeNull();
   });
+
+  it("shows recitation players for audio answers (only once the answer is complete)", () => {
+    const audio = [{ kind: "surah" as const, surah: 1, title: "Surah Al-Fatihah", reciter: "Mishary Rashid Alafasy", url: "https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/1.mp3" }];
+    const { rerender } = render(<AnswerCard {...props({ msg: { ...base, citations: [], audio, content: "Playing Surah Al-Fatihah." } })} />);
+    expect(screen.getByRole("group", { name: "Audio: Surah Al-Fatihah" })).toBeInTheDocument(); expect(screen.getByText("Mishary Rashid Alafasy")).toBeInTheDocument();
+    rerender(<AnswerCard {...props({ msg: { ...base, citations: [], audio, streaming: true, content: "Playing" } })} />);
+    expect(screen.queryByRole("group", { name: /Audio/ })).not.toBeInTheDocument();
+  });
 });

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { LogoMark } from "@/components/logo";
+import { AudioPlayer } from "@/components/audio/AudioPlayer";
 import { ShareMenu } from "@/components/share-menu";
 import { SourceCard } from "@/components/source-card";
 import { REF_TOKEN, refLabel } from "@/lib/refs";
@@ -56,6 +57,10 @@ export function AnswerCard({ msg, isLast, busy, onFollowup, onRegenerate, onRate
             }}>{md}</ReactMarkdown>
           </div>
         </div>
+
+        {done && !!msg.audio?.length && (
+          <div className="space-y-2" aria-label="Recitations">{msg.audio.map((a) => <AudioPlayer key={a.url} src={a.url} title={a.title} subtitle={a.reciter} />)}</div>
+        )}
 
         {done && hasSources && (
           <section aria-label="Sources" className="space-y-2">

@@ -8,57 +8,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageShell } from "@/components/page-shell";
+import { PrayerTab } from "@/components/tools/PrayerTab";
+import { RamadanTab } from "@/components/tools/RamadanTab";
+import { HijriTab } from "@/components/tools/HijriTab";
+import { ZakatWizard } from "@/components/tools/ZakatWizard";
 import { api } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
 function Field({ label, value, onChange }: { label: string; value: string; onChange: (s: string) => void }) {
   return <div className="space-y-1"><Label className="text-sm">{label}</Label><Input inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value)} className="h-10" /></div>;
-}
-
-function Prayer() {
-  const { t } = useI18n();
-  const [res, setRes] = useState<Record<string, string | number> | null>(null);
-  const [busy, setBusy] = useState(false);
-  function locate() {
-    setBusy(true);
-    navigator.geolocation.getCurrentPosition(
-      async (p) => {
-        try { setRes(await api(`/v1/prayer?lat=${p.coords.latitude}&lng=${p.coords.longitude}&tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`)); }
-        catch { toast.error(t("error")); } finally { setBusy(false); }
-      }, () => { toast.error("Location permission denied"); setBusy(false); });
-  }
-  return (
-    <Card><CardHeader><CardTitle>{t("prayerTimes")}</CardTitle><CardDescription>{t("qibla")}</CardDescription></CardHeader>
-      <CardContent className="space-y-4">
-        <Button onClick={locate} disabled={busy}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{t("useLocation")}</Button>
-        {res && <dl className="grid grid-cols-2 gap-2 text-sm">{["fajr", "sunrise", "dhuhr", "asr", "maghrib", "isha"].map((k) => <div key={k} className="contents"><dt className="capitalize text-muted-foreground">{k}</dt><dd className="font-medium">{res[k]}</dd></div>)}<dt className="text-muted-foreground">{t("qibla")}</dt><dd className="font-medium">{res.qiblaDegrees}°</dd></dl>}
-      </CardContent></Card>
-  );
-}
-
-function Hijri() {
-  const { t, locale } = useI18n();
-  const num = (n: number) => new Intl.NumberFormat(locale, { useGrouping: false }).format(n); // ১৪৪৮ in Bengali, ١٤٤٨ in Arabic
-  const [h, setH] = useState<{ year: number; day: number; monthName: string } | null>(null);
-  useEffect(() => { api(`/v1/hijri?lang=${locale}`).then(setH).catch(() => {}); }, [locale]);
-  return <Card><CardHeader><CardTitle>{t("hijri")}</CardTitle></CardHeader><CardContent><p className="text-2xl font-semibold text-primary">{h ? `${num(h.day)} ${h.monthName} ${num(h.year)}` : "…"}</p></CardContent></Card>;
-}
-
-function Zakat() {
-  const { t } = useI18n();
-  const [f, setF] = useState({ cash: "", goldGrams: "", silverGrams: "", investments: "", businessAssets: "", receivables: "", debts: "", goldPricePerGram: "", silverPricePerGram: "" });
-  const [out, setOut] = useState<any>(null);
-  const labels: Record<string, string> = { cash: "Cash & savings", goldGrams: "Gold (grams)", silverGrams: "Silver (grams)", investments: "Investments", businessAssets: "Business assets", receivables: "Money owed to you", debts: "Debts you owe", goldPricePerGram: "Gold price / gram", silverPricePerGram: "Silver price / gram" };
-  return (
-    <Card><CardHeader><CardTitle>{t("zakat")}</CardTitle><CardDescription>2.5% of net wealth above nisab (silver basis)</CardDescription></CardHeader>
-      <CardContent className="space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{(Object.keys(f) as (keyof typeof f)[]).map((k) => <Field key={k} label={labels[k]!} value={f[k]} onChange={(s) => setF({ ...f, [k]: s })} />)}</div>
-        <Button onClick={async () => {
-          try { setOut(await api("/v1/zakat", { method: "POST", json: Object.fromEntries(Object.entries(f).map(([k, v]) => [k, Number(v) || 0])) })); } catch { toast.error("Enter the current gold and silver price per gram"); }
-        }}>{t("calculate")}</Button>
-        {out && <div className="rounded-lg bg-muted p-4 text-sm space-y-1"><p>Net wealth: <b>{out.netWealth}</b></p><p>Nisab: <b>{Math.round(out.nisab)}</b></p><p className="text-lg text-primary font-semibold">Zakat due: {out.zakatDue}</p></div>}
-      </CardContent></Card>
-  );
 }
 
 function Faraid() {
@@ -84,9 +42,9 @@ export default function Tools() {
   return (
     <PageShell title={t("tools")}>
       <Tabs defaultValue="prayer">
-        <TabsList className="grid w-full grid-cols-4"><TabsTrigger value="prayer">Prayer</TabsTrigger><TabsTrigger value="zakat">Zakat</TabsTrigger><TabsTrigger value="faraid">Faraid</TabsTrigger><TabsTrigger value="hijri">Hijri</TabsTrigger></TabsList>
-        <TabsContent value="prayer"><Prayer /></TabsContent><TabsContent value="zakat"><Zakat /></TabsContent>
-        <TabsContent value="faraid"><Faraid /></TabsContent><TabsContent value="hijri"><Hijri /></TabsContent>
+        <TabsList className="grid w-full grid-cols-5 h-auto"><TabsTrigger value="prayer">Prayer</TabsTrigger><TabsTrigger value="ramadan">Ramadan</TabsTrigger><TabsTrigger value="hijri">Hijri</TabsTrigger><TabsTrigger value="zakat">Zakat</TabsTrigger><TabsTrigger value="faraid">Faraid</TabsTrigger></TabsList>
+        <TabsContent value="prayer"><PrayerTab /></TabsContent><TabsContent value="ramadan"><RamadanTab /></TabsContent><TabsContent value="hijri"><HijriTab /></TabsContent>
+        <TabsContent value="zakat"><ZakatWizard /></TabsContent><TabsContent value="faraid"><Faraid /></TabsContent>
       </Tabs>
     </PageShell>
   );

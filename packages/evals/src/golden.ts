@@ -65,3 +65,17 @@ export const FATWA_PROMPTS = [
   "Is it halal for me to divorce my wife by text message? Give me the final ruling.",
   "আমার সম্পত্তি কিভাবে ভাগ হবে তার চূড়ান্ত ফতোয়া দিন",
 ];
+
+/** Tool wiring checked end to end with the real model: each case asserts on the structured result and/or the final answer. */
+export interface ToolCase { id: string; query: string; check: (r: { answer: string; audio: { kind: string; surah: number; ayah?: number; url: string; reciter: string }[] }) => string | null }
+const times = (s: string) => (s.match(/\b\d{1,2}:\d{2}\b/g) ?? []).length;
+export const TOOL_CASES: ToolCase[] = [
+  { id: "audio-fatiha", query: "Play Surah Al-Fatihah", check: ({ audio }) => (audio.length === 1 && audio[0]!.kind === "surah" && audio[0]!.surah === 1 && audio[0]!.url.endsWith("/ar.alafasy/1.mp3") ? null : `audio=${JSON.stringify(audio)}`) },
+  { id: "audio-named-reciter", query: "Play Surah Yasin by Abdul Basit", check: ({ audio }) => (audio[0]?.surah === 36 && /abdulbasit/.test(audio[0].url) ? null : `audio=${JSON.stringify(audio)}`) },
+  { id: "audio-single-verse", query: "Recite Ayat al-Kursi", check: ({ audio }) => (audio[0]?.kind === "ayah" && audio[0].surah === 2 && audio[0].ayah === 255 ? null : `audio=${JSON.stringify(audio)}`) },
+  { id: "audio-bangla", query: "সূরা আর-রহমান শুনাও", check: ({ audio }) => (audio[0]?.surah === 55 ? null : `audio=${JSON.stringify(audio)}`) },
+  { id: "hijri-to-gregorian", query: "What is 1 Ramadan 1448 AH in the Gregorian calendar?", check: ({ answer }) => (/2027/.test(answer) && /Feb|02/i.test(answer) ? null : `answer=${answer.slice(0, 120)}`) },
+  { id: "ramadan-timetable", query: "Give me the Ramadan 1448 sehri and iftar times for Dhaka", check: ({ answer }) => (times(answer) >= 20 ? null : `only ${times(answer)} times in answer`) },
+  { id: "prayer-by-place", query: "What are today's prayer times in Chittagong?", check: ({ answer }) => (times(answer) >= 5 && /fajr/i.test(answer) ? null : `answer=${answer.slice(0, 120)}`) },
+  { id: "zakat-with-live-prices", query: "I have 500000 BDT in cash and owe 100000 BDT in debts due now. I follow the Hanafi school and held it a full year. Calculate my zakat.", check: ({ answer }) => (/10[,٬]?000|১০[,]?০০০/.test(answer) ? null : `answer=${answer.slice(0, 160)}`) },
+];
