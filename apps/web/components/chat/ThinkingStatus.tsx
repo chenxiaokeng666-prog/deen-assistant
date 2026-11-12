@@ -10,6 +10,7 @@ const thinkingStates = [
 ];
 
 export const TOOL_STATUS: Record<string, string> = {
+  retrieve: "Searching the Quran and Hadith...",
   search_scripture: "Searching the Quran and Hadith...",
   get_passage: "Reading the source...",
   hijri_date: "Converting the date...",

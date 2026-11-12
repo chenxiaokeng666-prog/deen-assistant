@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Globe, LogOut, Menu, MessageSquarePlus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { authClient } from "@/lib/auth-client";
+import { api } from "@/lib/api";
 import { useI18n, type Locale } from "@/lib/i18n";
 import { EVENTS } from "@/lib/constants";
 
@@ -24,7 +25,6 @@ const publicLinks = [
 ];
 const memberLinks = [
   { href: "/profile", label: "Profile" },
-  { href: "/history", label: "History" },
   { href: "/bookmarks", label: "Saved" },
   { href: "/hifz", label: "Hifz" },
 ];
@@ -37,6 +37,8 @@ export function MainNav() {
   const { data: session } = authClient.useSession();
   const { locale, setLocale } = useI18n();
   const user = session?.user;
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => { if (!user) { setIsAdmin(false); return; } api<{ role?: string }>("/v1/me").then((m) => setIsAdmin(m.role === "admin" || m.role === "super-admin")).catch(() => {}); }, [user]);
   const initials = (user?.name ?? "DA").split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
   const linkCls = (href: string) => cn("transition-colors hover:text-primary", pathname === href ? "text-primary" : "text-muted-foreground");
 
@@ -94,7 +96,7 @@ export function MainNav() {
                 <DropdownMenuContent align="end" className="w-44">
                   <DropdownMenuLabel>Quick Links</DropdownMenuLabel>
                   <DropdownMenuSeparator />
-                  {[...memberLinks, ...publicLinks.slice(2)].map((l) => (
+                  {[...memberLinks, ...(isAdmin ? [{ href: "/admin", label: "Admin" }] : []), ...publicLinks.slice(2)].map((l) => (
                     <DropdownMenuItem key={l.href} asChild><Link href={l.href} className="cursor-pointer">{l.label}</Link></DropdownMenuItem>
                   ))}
                   <DropdownMenuSeparator />

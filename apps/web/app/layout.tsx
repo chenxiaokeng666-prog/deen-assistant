@@ -28,7 +28,7 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image", title: "Deen Assistant", description: "Your Islamic AI Companion", images: ["/og.png"] },
   other: { "google-adsense-account": "ca-pub-5720954550467175" },
 };
-export const viewport: Viewport = { themeColor: "#16a34a", width: "device-width", initialScale: 1, maximumScale: 1, userScalable: false };
+export const viewport: Viewport = { themeColor: "#16a34a", width: "device-width", initialScale: 1 }  /* pinch-zoom stays enabled (WCAG 1.4.4) */;
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (

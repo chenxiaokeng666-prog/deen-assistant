@@ -1,5 +1,5 @@
-import ChatInterface from "@/components/chat-interface";
+import ChatShell from "@/components/chat/ChatShell";
 
 export default function Home() {
-  return <main className="flex items-center justify-center"><ChatInterface /></main>;
+  return <ChatShell />;
 }

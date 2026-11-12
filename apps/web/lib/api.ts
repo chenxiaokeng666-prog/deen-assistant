@@ -13,11 +13,11 @@ export async function api<T = any>(path: string, init?: RequestInit & { json?: u
 }
 
 export interface StreamHandlers {
-  onMeta?: (m: { chatId: string }) => void;
+  onMeta?: (m: { chatId: string; locale?: string }) => void;
   onStatus?: (tool: string) => void;
   onDelta?: (text: string) => void;
   onReset?: () => void;
-  onDone?: (d: { answer: string; citations: any[] }) => void;
+  onDone?: (d: { messageId?: number; answer: string; followups?: string[]; citations: any[] }) => void;
 }
 
 /** POST /v1/chat/stream and read Server-Sent Events (EventSource is GET-only). Resolves when the stream ends. */

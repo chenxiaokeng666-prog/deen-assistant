@@ -8,6 +8,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RequireAuth } from "@/components/require-auth";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useRouter } from "next/navigation";
+import { authClient } from "@/lib/auth-client";
 import { api } from "@/lib/api";
 import { useI18n, type Locale } from "@/lib/i18n";
 
@@ -16,6 +19,8 @@ const sel = "flex h-10 w-full rounded-md border border-input bg-background px-3 
 
 function Inner() {
   const { setLocale } = useI18n();
+  const router = useRouter();
+  const [delOpen, setDelOpen] = useState(false); const [delText, setDelText] = useState(""); const [delBusy, setDelBusy] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { api<Me>("/v1/me").then(setMe).catch(() => toast.error("Could not load your profile")); }, []);
@@ -28,6 +33,11 @@ function Inner() {
       await api("/v1/me", { method: "PUT", json: { name: me!.name, locale: me!.locale, madhhab: me!.madhhab, gender: me!.gender || null, address: me!.address || null } });
       setLocale(me!.locale); toast.success("Profile updated");
     } catch { toast.error("Could not save your profile"); } finally { setBusy(false); }
+  }
+  async function deleteAccount() {
+    setDelBusy(true);
+    try { await api("/v1/me", { method: "DELETE", json: { confirm: "DELETE" } }); await authClient.signOut().catch(() => {}); toast.success("Your account has been deleted."); router.push("/"); router.refresh(); }
+    catch { toast.error("Could not delete your account. Please try again or contact us."); setDelBusy(false); }
   }
   const initials = me.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
   return (
@@ -56,6 +66,17 @@ function Inner() {
           </form>
         </CardContent>
       </Card>
+      <Card className="mt-6 border-destructive/40">
+        <CardHeader><CardTitle className="text-lg text-destructive">Delete account</CardTitle><CardDescription>Permanently removes your account, conversations, saved items and Hifz progress. This cannot be undone.</CardDescription></CardHeader>
+        <CardContent><Button variant="destructive" onClick={() => { setDelText(""); setDelOpen(true); }}>Delete my account</Button></CardContent>
+      </Card>
+      <Dialog open={delOpen} onOpenChange={setDelOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Delete your account?</DialogTitle><DialogDescription>Everything linked to your account will be erased. Type <b>DELETE</b> to confirm.</DialogDescription></DialogHeader>
+          <Input value={delText} onChange={(e) => setDelText(e.target.value)} aria-label="Type DELETE to confirm" autoComplete="off" />
+          <DialogFooter><Button variant="outline" onClick={() => setDelOpen(false)}>Cancel</Button><Button variant="destructive" disabled={delText !== "DELETE" || delBusy} onClick={deleteAccount}>{delBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Delete permanently</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

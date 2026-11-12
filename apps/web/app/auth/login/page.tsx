@@ -51,7 +51,7 @@ export default function LoginPage() {
             <Input id="email" type="email" required autoComplete="email" placeholder="Enter your email address" className="h-11" disabled={busy} value={email} onChange={(e) => setEmail(e.target.value)} />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="password" className="text-sm font-medium">Password</Label>
+            <div className="flex items-center justify-between"><Label htmlFor="password" className="text-sm font-medium">Password</Label><Link href="/auth/forgot-password" className="text-sm text-primary hover:underline font-medium">Forgot password?</Link></div>
             <div className="relative">
               <Input id="password" type={show ? "text" : "password"} required autoComplete="current-password" placeholder="Enter your password" className="h-11 pr-10" disabled={busy} value={password} onChange={(e) => setPassword(e.target.value)} />
               <Button type="button" variant="ghost" size="icon" className="absolute right-0 top-0 h-full px-3 py-2 text-muted-foreground" onClick={() => setShow(!show)} aria-label="Toggle password visibility">
