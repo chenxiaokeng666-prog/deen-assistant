@@ -7,7 +7,7 @@ module.exports = {
       cwd: root + "/apps/api",
       script: "dist/index.js",
       node_args: "--env-file=" + root + "/.env.production",
-      max_memory_restart: "700M",
+      max_memory_restart: "1G",
       autorestart: true,
     },
     {

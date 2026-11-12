@@ -3,3 +3,17 @@ packages:
   - "packages/*"
 allowBuilds:
   esbuild: true
+minimumReleaseAgeExclude:
+  - "@better-auth/core@1.7.22"
+  - "@better-auth/drizzle-adapter@1.7.22"
+  - "@better-auth/kysely-adapter@1.7.22"
+  - "@better-auth/memory-adapter@1.7.22"
+  - "@better-auth/mongo-adapter@1.7.22"
+  - "@better-auth/prisma-adapter@1.7.22"
+  - "@better-auth/telemetry@1.7.22"
+  - better-auth@1.7.22
+overrides:
+  # Patched transitive versions (security advisories); direct majors (ai 5, zod 3) are left alone on purpose.
+  undici: ">=6.27.0"
+  "@fastify/busboy": ">=3.2.1"
+  postcss: ">=8.5.18"
