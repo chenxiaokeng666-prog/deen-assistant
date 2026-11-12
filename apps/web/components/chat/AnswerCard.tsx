@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Copy, RefreshCw, ThumbsDown, ThumbsUp } from "lucide-react";
+import { ChevronDown, ChevronUp, Copy, RefreshCw, ThumbsDown, ThumbsUp } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -24,6 +24,7 @@ export interface AnswerCardProps {
 
 /** One assistant answer: short answer first, the top sources inline (the product's differentiator), the rest on demand. */
 export function AnswerCard({ msg, isLast, busy, onFollowup, onRegenerate, onRate }: AnswerCardProps) {
+  const [open, setOpen] = useState(false); // sources start collapsed; the answer text carries clickable citations
   const [showAll, setShowAll] = useState(false);
   const [reasonOpen, setReasonOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -38,7 +39,7 @@ export function AnswerCard({ msg, isLast, busy, onFollowup, onRegenerate, onRate
   const md = msg.content.replace(REF_TOKEN, (_m, r: string) => (hasSources ? `[${refLabel(r)}](#src-${r})` : `**${refLabel(r)}**`));
 
   const jumpTo = (id: string) => {
-    setShowAll(true);
+    setOpen(true); setShowAll(true);
     setTimeout(() => ref.current?.querySelector(`[id="${CSS.escape(id)}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
   };
 
@@ -58,9 +59,16 @@ export function AnswerCard({ msg, isLast, busy, onFollowup, onRegenerate, onRate
 
         {done && hasSources && (
           <section aria-label="Sources" className="space-y-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Sources · verified</h3>
-            {visible.map((s) => <SourceCard key={s.ref} s={s} compact />)}
-            {hidden > 0 && <Button variant="ghost" size="sm" className="text-primary h-8" onClick={() => setShowAll(true)}>Show {hidden} more source{hidden > 1 ? "s" : ""}</Button>}
+            <Button variant="ghost" size="sm" className="h-8 gap-1.5 px-2 text-primary hover:text-primary" aria-expanded={open} aria-controls={`src-${msg.id}`} onClick={() => setOpen(!open)}>
+              {open ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+              Sources ({sources.length}) · verified
+            </Button>
+            {open && (
+              <div id={`src-${msg.id}`} className="space-y-2">
+                {visible.map((s) => <SourceCard key={s.ref} s={s} compact />)}
+                {hidden > 0 && <Button variant="ghost" size="sm" className="text-primary h-8" onClick={() => setShowAll(true)}>Show {hidden} more source{hidden > 1 ? "s" : ""}</Button>}
+              </div>
+            )}
           </section>
         )}
 

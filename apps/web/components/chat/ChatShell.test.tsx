@@ -70,8 +70,8 @@ describe("ChatShell", () => {
 
     await s.emit((hd) => hd.onDone?.({ messageId: 42, answer: "Patience is rewarded [quran:2:153].", followups: ["What is sabr?"], citations: [src(153)] }));
     await s.finish();
-    const sources = await screen.findByRole("region", { name: "Sources" });
-    expect(within(sources).getByText("Translation 153")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: /Sources \(1\) · verified/ })); // collapsed until opened
+    expect(within(screen.getByRole("region", { name: "Sources" })).getByText("Translation 153")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "What is sabr?" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument(); // composer is back to idle
     expect(h.api).toHaveBeenCalledWith("/v1/chats"); // list re-fetched once the answer is saved
@@ -129,8 +129,9 @@ describe("ChatShell", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Old question about zakat" }));
     expect(await screen.findByText(/Zakat is an obligation/)).toBeInTheDocument();
     expect(h.api).toHaveBeenCalledWith("/v1/chats/c-old?lang=en");
-    const sources = await screen.findByRole("region", { name: "Sources" });
-    expect(within(sources).getByText("Establish prayer and give zakat")).toBeInTheDocument();
+    expect(screen.queryByText("Establish prayer and give zakat")).not.toBeInTheDocument(); // collapsed by default
+    await userEvent.click(await screen.findByRole("button", { name: /Sources \(1\) · verified/ }));
+    expect(within(screen.getByRole("region", { name: "Sources" })).getByText("Establish prayer and give zakat")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Not helpful" })).toHaveAttribute("aria-pressed", "true"); // earlier thumbs-down is remembered
     expect(screen.getByRole("button", { name: "Who pays zakat?" })).toBeInTheDocument(); // last answer keeps its follow-ups
   });

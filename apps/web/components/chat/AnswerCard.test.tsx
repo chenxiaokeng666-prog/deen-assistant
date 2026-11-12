@@ -12,18 +12,32 @@ const base: Msg = { id: "a1", dbId: 5, role: "assistant", content: "Patience is 
 const props = (over: Partial<Parameters<typeof AnswerCard>[0]> = {}) => ({ msg: base, isLast: true, busy: false, onFollowup: vi.fn(), onRegenerate: vi.fn(), onRate: vi.fn(), ...over });
 
 describe("AnswerCard", () => {
-  it("turns verified citation tokens into clickable chips and shows only the top 3 sources inline", () => {
+  it("keeps sources collapsed at first, showing only a verified-sources toggle", () => {
     render(<AnswerCard {...props()} />);
-    expect(screen.getAllByRole("button", { name: "Quran 2:1" }).length).toBeGreaterThan(0); // chip in the text
-    const sources = screen.getByRole("region", { name: "Sources" });
-    expect(within(sources).getAllByText(/^Translation/)).toHaveLength(3);
-    expect(screen.getByRole("button", { name: "Show 2 more sources" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Quran 2:1" }).length).toBeGreaterThan(0); // citation chip in the text
+    const toggle = screen.getByRole("button", { name: /Sources \(5\) · verified/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText(/^Translation/)).not.toBeInTheDocument();
   });
 
-  it("reveals the remaining sources on demand", async () => {
+  it("expands to the top 3 sources, then the rest on demand, and collapses again", async () => {
     render(<AnswerCard {...props()} />);
+    const toggle = screen.getByRole("button", { name: /Sources \(5\)/ });
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const sources = screen.getByRole("region", { name: "Sources" });
+    expect(within(sources).getAllByText(/^Translation/)).toHaveLength(3);
     await userEvent.click(screen.getByRole("button", { name: "Show 2 more sources" }));
-    expect(within(screen.getByRole("region", { name: "Sources" })).getAllByText(/^Translation/)).toHaveLength(5);
+    expect(within(sources).getAllByText(/^Translation/)).toHaveLength(5);
+    await userEvent.click(toggle);
+    expect(screen.queryByText(/^Translation/)).not.toBeInTheDocument();
+  });
+
+  it("clicking a citation chip opens the sources", async () => {
+    render(<AnswerCard {...props()} />);
+    await userEvent.click(screen.getAllByRole("button", { name: "Quran 2:2" })[0]!);
+    expect(screen.getByRole("button", { name: /Sources \(5\)/ })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getAllByText(/^Translation/).length).toBe(5);
   });
 
   it("shows no sources, actions or follow-ups while still streaming, and renders citation tokens as plain labels", () => {
