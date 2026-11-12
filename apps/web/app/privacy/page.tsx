@@ -37,6 +37,8 @@ export default function PrivacyPage() {
             <li><strong>Account information:</strong> your name and email address, and, if you sign in with Google or GitHub, your profile picture and the provider&apos;s account identifier. For email accounts we store a hashed password, never the password itself.</li>
             <li><strong>Optional profile details:</strong> language, madhhab preference, gender and address, only if you provide them.</li>
             <li><strong>Your content:</strong> your questions and the answers, saved conversations, bookmarks and Hifz progress.</li>
+            <li><strong>Feedback:</strong> thumbs up or down on an answer and any reason you type. We use it to find and fix wrong answers.</li>
+            <li><strong>Service metrics:</strong> for each answer we record the model used, token counts and response time (not your name or email) to monitor quality and cost.</li>
             <li><strong>Technical data:</strong> IP address and browser details recorded in sign-in sessions and server logs, used for security and to limit abuse.</li>
           </ul>
         </Block>
@@ -69,13 +71,15 @@ export default function PrivacyPage() {
           <ul>
             <li><strong>Google:</strong> Gemini API (answers and search), Google Sign-In, and AdSense.</li>
             <li><strong>GitHub:</strong> if you choose to sign in with GitHub.</li>
+            <li><strong>Email delivery:</strong> a mail provider (Gmail SMTP) delivers password-reset emails to the address you give us.</li>
             <li><strong>Authorities:</strong> when legally required, or to protect our rights, users or the public.</li>
           </ul>
         </Block>
 
         <Block id="rights" icon={UserCheck} title="Your rights and choices">
           <ul>
-            <li>Delete any conversation yourself from <Link href="/history" className="text-primary underline">History</Link>.</li>
+            <li>Delete any conversation yourself from the chat sidebar on the <Link href="/" className="text-primary underline">chat page</Link>.</li>
+            <li>Delete your whole account and everything linked to it yourself from your <Link href="/profile" className="text-primary underline">Profile</Link>.</li>
             <li>Edit your details in your <Link href="/profile" className="text-primary underline">Profile</Link>.</li>
             <li>Ask us to access, correct or delete your data and account, or to stop certain processing, by emailing us.</li>
           </ul>

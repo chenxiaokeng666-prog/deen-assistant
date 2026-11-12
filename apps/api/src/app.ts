@@ -4,7 +4,7 @@ import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { and, asc, bookmark, chat, desc, dhikrLog, eq, feedback, hifzCard, inArray, legacyAgentChat, message, profile, sql, user, type Db } from "@deen/db";
+import { and, asc, bookmark, chat, desc, dhikrLog, eq, feedback, hifzCard, inArray, isNull, legacyAgentChat, message, profile, sql, user, type Db } from "@deen/db";
 import { ChatRequest, Locale, detectLocale, isValidRef } from "@deen/shared";
 import { calculateFaraid, calculateZakat, getPassages, prayerTimes, qiblaDirection, runAgent, runAgentStream, search, toHijri } from "@deen/ai";
 import { createAuth, type Auth } from "./auth.js";
@@ -140,7 +140,7 @@ export function createApp(deps: Deps) {
   });
 
   /** Shared by /chat and /chat/stream: rate limit, validation, ownership, language detection, history, regenerate. */
-  const ChatBody = z.object({ chatId: z.string().optional(), regenerate: z.boolean().optional() }).merge(ChatRequest.partial({ message: true }));
+  const ChatBody = z.object({ chatId: z.string().nullish(), regenerate: z.boolean().optional() }).merge(ChatRequest.partial({ message: true }));
   async function prepareChat(c: Context<Env>) {
     const userId = c.get("userId");
     if (!chatLimit(userId)) return { error: c.json({ error: "rate_limited" }, 429) } as const;
@@ -149,7 +149,7 @@ export function createApp(deps: Deps) {
       return { error: c.json({ error: "invalid_request" }, 400) } as const;
     const { madhhab, regenerate } = body.data;
 
-    let chatId = body.data.chatId;
+    let chatId: string | undefined = body.data.chatId ?? undefined;
     if (chatId) {
       const [own] = await db.select().from(chat).where(and(eq(chat.id, chatId), eq(chat.userId, userId)));
       if (!own) return { error: c.json({ error: "not_found" }, 404) } as const;
@@ -157,15 +157,16 @@ export function createApp(deps: Deps) {
       chatId = randomUUID();
       await db.insert(chat).values({ id: chatId, userId, title: (body.data.message ?? "").slice(0, 60) });
     }
-    const prior = (await db.select().from(message).where(eq(message.chatId, chatId)).orderBy(desc(message.id)).limit(12)).reverse();
+    const prior = (await db.select().from(message).where(and(eq(message.chatId, chatId), isNull(message.supersededAt))).orderBy(desc(message.id)).limit(12)).reverse();
 
     let text = body.data.message ?? "";
     let historyRows = prior;
     if (regenerate) {
-      // Re-ask the last question: drop the answer(s) that followed it and use the history before it.
+      // Re-ask the last question: retire the answer(s) that followed it and use the history before it.
       const lastUser = [...prior].reverse().find((m) => m.role === "user");
       if (!lastUser) return { error: c.json({ error: "nothing_to_regenerate" }, 400) } as const;
-      await db.delete(message).where(and(eq(message.chatId, chatId), sql`${message.id} > ${lastUser.id}`, eq(message.role, "assistant")));
+      // Retire (not delete) the old answer so its feedback, usage and review trail survive.
+      await db.update(message).set({ supersededAt: new Date() }).where(and(eq(message.chatId, chatId), sql`${message.id} > ${lastUser.id}`, eq(message.role, "assistant"), isNull(message.supersededAt)));
       text = lastUser.content;
       historyRows = prior.filter((m) => m.id < lastUser.id);
     }
@@ -230,7 +231,7 @@ export function createApp(deps: Deps) {
     const userId = c.get("userId");
     const [own] = await db.select().from(chat).where(and(eq(chat.id, c.req.param("id")), eq(chat.userId, userId)));
     if (!own) return c.json({ error: "not_found" }, 404);
-    const msgs = await db.select().from(message).where(eq(message.chatId, own.id)).orderBy(asc(message.id));
+    const msgs = await db.select().from(message).where(and(eq(message.chatId, own.id), isNull(message.supersededAt))).orderBy(asc(message.id));
     const fb = await db.select({ messageId: feedback.messageId, rating: feedback.rating }).from(feedback).where(and(eq(feedback.userId, userId), inArray(feedback.messageId, msgs.length ? msgs.map((m) => m.id) : [-1])));
     const rating = new Map(fb.map((f) => [f.messageId, f.rating]));
     // Resolve every cited ref in one batched query so the client can show the verified source text under each answer.
@@ -334,12 +335,13 @@ export function createApp(deps: Deps) {
     const modes = (await db.execute(sql`select coalesce(retrieval,'unknown') as retrieval, count(*)::int as n from message where role='assistant' and latency_ms is not null and created_at > ${since} group by 1`)).rows;
     const fb = await one(sql`select count(*) filter (where rating=1)::int as up, count(*) filter (where rating=-1)::int as down from feedback where created_at > ${since}`);
     const users = await one(sql`select count(*)::int as total, count(*) filter (where created_at > ${since})::int as new_in_window from "user"`);
-    const unanswered = await one(sql`select count(*)::int as n from message q where q.role='user' and q.created_at > ${since} and not exists (select 1 from message a where a.chat_id=q.chat_id and a.role='assistant' and a.id > q.id and a.id <= q.id + 3)`);
+    // A question is unanswered when the next visible message in its chat is not an assistant answer.
+    const unanswered = await one(sql`select count(*)::int as n from message q where q.role='user' and q.created_at > ${since} and coalesce((select n.role from message n where n.chat_id = q.chat_id and n.id > q.id and n.superseded_at is null order by n.id limit 1), 'none') <> 'assistant'`);
     return c.json({ days, perDay, performance: perf, retrievalModes: modes, feedback: fb, users, unansweredQuestions: unanswered.n ?? 0 });
   });
   authed.get("/admin/reports", async (c) => {
     if (!(await adminOnly(c))) return c.json({ error: "forbidden" }, 403);
-    const rows = await db.execute(sql`select f.id, f.created_at, f.reason, m.id as message_id, m.content as answer, m.citations,
+    const rows = await db.execute(sql`select f.id, f.created_at, f.reason, m.id as message_id, m.content as answer, m.citations, (m.superseded_at is not null) as regenerated,
       (select q.content from message q where q.chat_id = m.chat_id and q.role='user' and q.id < m.id order by q.id desc limit 1) as question
       from feedback f join message m on m.id = f.message_id where f.rating = -1 order by f.created_at desc limit 50`);
     return c.json(rows.rows);

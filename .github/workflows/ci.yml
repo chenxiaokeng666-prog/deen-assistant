@@ -1,5 +1,7 @@
 name: ci
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -10,4 +12,10 @@ jobs:
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      # Unit + UI tests (shared, ai, web). API integration tests need Postgres + the corpus and are skipped here.
       - run: pnpm test
+      - name: Build web
+        run: pnpm --filter @deen/web build
+        env: { NEXT_PUBLIC_API_URL: "", NEXT_PUBLIC_GOOGLE_CLIENT_ID: "" }
+      # Fail the build on high/critical advisories in production dependencies
+      - run: pnpm audit --prod --audit-level=high

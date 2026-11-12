@@ -20,9 +20,9 @@ const topics = [
 const faqs = [
   { q: "Can Deen Assistant give me a fatwa?", a: "No. It is an AI tool that shows what the Quran and Hadith say and, where relevant, the views of different schools. For personal rulings please ask a qualified scholar." },
   { q: "An answer looks wrong. What should I do?", a: "Open the Source section under the answer to check the references. If something is wrong, email us the question and the reference, and we will review it." },
-  { q: "How do I delete my data?", a: "You can delete any conversation from History. To delete your whole account and everything linked to it, email us from the address on the account." },
+  { q: "How do I delete my data?", a: "You can delete any conversation from the chat sidebar. To delete your whole account and everything linked to it, use “Delete account” in your Profile, or email us." },
   { q: "Which languages are supported?", a: "Bengali, English and Arabic. Change the language from the globe icon in the header or in your profile." },
-  { q: "I could not sign in. What now?", a: "Try the same method you used before: Google, GitHub or email and password. If it still fails, email us with the address you used and we will help." },
+  { q: "I could not sign in. What now?", a: "Try the same method you used before: Google, GitHub or email and password. If you forgot your password, use “Forgot password?” on the login page. If it still fails, email us with the address you used and we will help." },
 ];
 
 export default function ContactPage() {

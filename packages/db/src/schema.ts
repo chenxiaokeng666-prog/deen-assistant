@@ -124,6 +124,8 @@ export const message = pgTable("message", {
   firstTokenMs: integer("first_token_ms"),
   toolCalls: integer("tool_calls"),
   retrieval: text("retrieval"),
+  /** Set when the user regenerated: the answer is hidden from the conversation but kept (feedback, usage, review). */
+  supersededAt: timestamp("superseded_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 

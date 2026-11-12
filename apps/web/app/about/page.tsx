@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "About | Deen Assistant", description
 
 const stats = [
   { value: "6,236", label: "Quran verses" },
-  { value: "14,900+", label: "Hadith (Bukhari & Muslim)" },
+  { value: "34,000+", label: "Hadith from the six major collections" },
   { value: "3", label: "Languages: বাংলা, English, العربية" },
 ];
 
@@ -20,12 +20,12 @@ const steps = [
 ];
 
 const features = [
-  { icon: Quote, title: "Cited answers", items: ["References to the Quran and authentic Hadith", "Original Arabic shown with a translation", "Hadith grading displayed where the source provides it", "Notes when scholars differ, based on your madhhab preference"] },
+  { icon: Quote, title: "Cited answers", items: ["References to the Quran and authentic Hadith", "Original Arabic shown with a translation, from Bukhari, Muslim, Abu Dawud, Tirmidhi, Nasa'i and Ibn Majah", "Hadith grading displayed where the source provides it", "Notes when scholars differ, based on your madhhab preference"] },
   { icon: Languages, title: "Multilingual", items: ["Bengali, English and Arabic", "Quran translations in all three languages", "Right-to-left layout for Arabic"] },
-  { icon: BookOpen, title: "Quran reader", items: ["All 114 surahs with translation", "Save verses and hadith for later", "Works offline once a surah has been opened"] },
+  { icon: BookOpen, title: "Quran reader", items: ["All 114 surahs with translation", "Save verses and hadith for later", "Works offline once a surah has been opened", "Share any verse by WhatsApp, link or copy"] },
   { icon: Clock, title: "Prayer times & Qibla", items: ["Times calculated for your location", "Qibla direction", "Hijri date converter"] },
   { icon: Calculator, title: "Zakat & Faraid", items: ["Zakat on cash, gold, silver, investments and business assets, after debts and nisab", "Inheritance shares for spouse, parents, sons and daughters"] },
-  { icon: History, title: "Hifz, history & saved", items: ["Spaced-repetition review for verses you memorize", "Your conversations are kept so you can return to them", "Bookmarks across the Quran and Hadith"] },
+  { icon: History, title: "Hifz, history & saved", items: ["Spaced-repetition review for verses you memorize", "Your conversations are kept in a sidebar so you can return to them, and you can regenerate or rate any answer", "Bookmarks across the Quran and Hadith"] },
 ];
 
 const soon = [{ icon: Volume2, text: "Quran recitation audio" }, { icon: Mic, text: "Voice questions" }, { icon: CalendarDays, text: "Ramadan planner" }];

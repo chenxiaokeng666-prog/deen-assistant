@@ -29,7 +29,7 @@ describe("language auto-detection", () => {
   it("detects Banglish, honours explicit locale, and lets short follow-ups inherit", async () => {
     const { h } = await signUp("lang");
     seen.length = 0;
-    const r1 = sse(await (await ask(h, { message: "Hajj kora foroj er dolil daw?" })).text());
+    const r1 = sse(await (await ask(h, { message: "Hajj kora foroj er dolil daw?", chatId: null })).text()); // null = no chat yet
     expect(seen[0].locale).toBe("bn"); expect(r1[0]!.data.locale).toBe("bn");
     await (await ask(h, { message: "Is riba haram?", locale: "ar" })).text();
     expect(seen[1].locale).toBe("ar");
@@ -74,6 +74,13 @@ describe("telemetry, regenerate, feedback", () => {
     expect(chat.messages[1].id).toBe(r2.at(-1)!.data.messageId);
     expect(chat.messages[1].rating).toBe(0); // new answer has no feedback yet
     expect((await ask(h, { regenerate: true })).status).toBe(400); // needs a chat
+
+    // the retired answer is kept (with its thumbs-down and usage) for review instead of being deleted
+    const [old] = await db.select().from(message).where(eq(message.id, done1.messageId));
+    expect(old!.supersededAt).not.toBeNull(); expect(old!.inputTokens).toBe(100);
+    await db.insert(profile).values({ userId: id, role: "admin" }).onConflictDoUpdate({ target: profile.userId, set: { role: "admin" } });
+    const reports = await (await app.request("/v1/admin/reports", { headers: h })).json();
+    expect(reports.find((r: any) => r.message_id === done1.messageId)).toMatchObject({ reason: "wrong ruling", regenerated: true });
 
     // feedback can be withdrawn
     const newId = r2.at(-1)!.data.messageId;
