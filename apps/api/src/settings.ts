@@ -5,6 +5,8 @@ export interface SettingDef { default: number | string | boolean; kind: "int" | 
 export const SETTING_DEFS: Record<string, SettingDef> = {
   chat_daily_limit: { default: Number(process.env.CHAT_DAILY_LIMIT ?? 100), kind: "int", min: 1, max: 10000, help: "Questions each user may ask per day" },
   voice_hourly_limit: { default: Number(process.env.VOICE_HOURLY_LIMIT ?? 60), kind: "int", min: 1, max: 1000, help: "Voice transcriptions each user may make per hour" },
+  anon_daily_limit: { default: 3, kind: "int", min: 0, max: 50, help: "Free questions per visitor per day without an account (0 turns the free trial off)" },
+  anon_global_daily_limit: { default: 300, kind: "int", min: 0, max: 100000, help: "Total free-trial questions per day across all visitors (protects the AI budget)" },
   signups_enabled: { default: true, kind: "bool", help: "Allow new accounts (existing users can still sign in)" },
   maintenance_message: { default: "", kind: "string", max: 300, help: "Banner shown to every visitor (empty = no banner)" },
 };

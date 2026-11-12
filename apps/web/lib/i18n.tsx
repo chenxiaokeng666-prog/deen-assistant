@@ -32,6 +32,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       const saved = localStorage.getItem("locale") as Locale | null;
       if (saved && saved in dict) setLocaleState(saved);
       else if (navigator.language.startsWith("bn")) setLocaleState("bn");
+      // Visitors in Bangladesh often run an English browser: default them to Bengali (they can switch any time, and the choice is remembered).
+      else if (!navigator.language.startsWith("ar") && Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Dhaka") setLocaleState("bn");
       else if (navigator.language.startsWith("ar")) setLocaleState("ar");
     } catch {}
   }, []);

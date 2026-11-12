@@ -31,6 +31,9 @@ export function createApp(deps: Deps) {
   const app = new Hono<Env>();
   const chatLimit = createLimiter(() => settings.get<number>("chat_daily_limit"), 24 * 60 * 60 * 1000); // editable in the admin console
   const anonLimit = createLimiter(120, 60 * 1000);
+  const DAY = 24 * 60 * 60 * 1000;
+  const tryLimit = createLimiter(() => settings.get<number>("anon_daily_limit"), DAY); // free trial, per visitor IP
+  const tryGlobal = createLimiter(() => settings.get<number>("anon_global_daily_limit"), DAY); // free trial, whole site
   const resetLimit = createLimiter(5, 60 * 60 * 1000); // password-reset requests per IP per hour
   const voiceLimit = createLimiter(() => settings.get<number>("voice_hourly_limit"), 60 * 60 * 1000); // transcriptions per user per hour
 
@@ -55,6 +58,40 @@ export function createApp(deps: Deps) {
   app.onError((err, c) => { recordError("api", err); return c.json({ error: "server_error" }, 500); });
   // Maintenance / announcement banner (set in the admin console)
   app.get("/v1/site-banner", (c) => { c.header("Cache-Control", "public, max-age=30"); return c.json({ message: settings.get<string>("maintenance_message") }); });
+
+
+  // ---- free trial: a few questions without an account. Nothing is stored (no chat, no message rows). ----
+  const TryBody = z.object({
+    message: z.string().trim().min(1).max(2000), locale: ChatRequest.shape.locale.optional(), madhhab: ChatRequest.shape.madhhab.optional(),
+    history: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().max(4000) })).max(6).optional(),
+  });
+  app.post("/v1/try/chat/stream", async (c) => {
+    const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+    const body = TryBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "invalid_request" }, 400);
+    if (!tryLimit(ip)) return c.json({ error: "trial_used" }, 429); // the visitor has used their free questions: ask them to sign in
+    if (!tryGlobal("all")) return c.json({ error: "trial_unavailable" }, 429);
+    const history = body.data.history ?? [];
+    const prevUser = [...history].reverse().find((m) => m.role === "user");
+    const locale = body.data.locale && body.data.locale !== "auto" ? body.data.locale : detectLocale(body.data.message, prevUser ? detectLocale(prevUser.content) : "en");
+    c.header("X-Accel-Buffering", "no");
+    c.header("Cache-Control", "no-cache, no-transform");
+    return streamSSE(c, async (stream) => {
+      const send = (event: string, data: unknown) => stream.writeSSE({ event, data: JSON.stringify(data) });
+      try {
+        await send("meta", { chatId: "trial", locale });
+        for await (const ev of agentStream({ db, message: body.data.message, locale, madhhab: body.data.madhhab ?? "none", reciter: DEFAULT_RECITER, history })) {
+          if (stream.aborted) return;
+          if (ev.type !== "done") { await send(ev.type, ev); continue; }
+          if (!ev.answer.trim()) { await send("error", { error: "empty_answer" }); return; }
+          await send("done", { answer: ev.answer, followups: ev.followups ?? [], citations: ev.citations, audio: ev.audio ?? [] });
+        }
+      } catch (e) {
+        recordError("trial-stream", e);
+        await send("error", { error: "assistant_unavailable" });
+      }
+    });
+  });
 
   // ---- public utilities ----
   const LocQ = { place: z.string().trim().min(2).max(120).optional(), lat: z.coerce.number().min(-90).max(90).optional(), lng: z.coerce.number().min(-180).max(180).optional(), tz: z.string().optional() };

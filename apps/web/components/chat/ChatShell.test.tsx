@@ -32,7 +32,7 @@ function controllableStream() {
 
 const CHATS = [{ id: "c-old", title: "Old question about zakat", createdAt: new Date().toISOString() }];
 beforeEach(() => {
-  vi.clearAllMocks(); h.session.data = { user: { name: "Test User", image: null } }; window.history.replaceState(null, "", "/");
+  vi.clearAllMocks(); try { localStorage.clear(); } catch {} h.session.data = { user: { name: "Test User", image: null } }; window.history.replaceState(null, "", "/");
   h.api.mockImplementation(async (path: string) => {
     if (path === "/v1/chats") return CHATS;
     if (path.startsWith("/v1/chats/c-old")) return { chat: CHATS[0], messages: [
@@ -220,14 +220,57 @@ describe("ChatShell", () => {
     await s.finish();
   });
 
-  it("sends signed-out visitors to the login page instead of calling the API", async () => {
+  it("lets a signed-out visitor try a question through the free-trial route, without saving anything", async () => {
     h.session.data = null;
     render(<ChatShell />);
     expect(screen.getByRole("link", { name: "Sign in" })).toBeInTheDocument(); // sidebar invitation
+    const s = controllableStream();
     await ask("Can I ask without an account?");
-    expect(h.streamChat).not.toHaveBeenCalled();
-    expect(h.push).toHaveBeenCalledWith("/auth/login");
-    expect(h.toast.error).toHaveBeenCalledWith("Please sign in to ask questions.");
+    expect(h.streamChat).toHaveBeenCalledTimes(1);
+    expect(h.streamChat.mock.calls[0]![3]).toBe("/v1/try/chat/stream");
+    expect(s.body).toEqual({ message: "Can I ask without an account?", locale: "auto", history: [] });
+    expect(h.push).not.toHaveBeenCalled();
+    await s.emit((hd) => hd.onMeta?.({ chatId: "trial" }));
+    await s.emit((hd) => hd.onDone?.({ answer: "Yes.", citations: [], followups: [] }));
+    await s.finish();
+    expect(await screen.findByText("Yes.")).toBeInTheDocument();
+    expect(screen.getByText(/free trial answer/i)).toBeInTheDocument(); // soft prompt to sign in
+    expect(window.location.search).toBe(""); // no /?c=<id> deep link for a conversation that is not stored
+    expect(h.api).not.toHaveBeenCalledWith("/v1/chats");
+  });
+
+  it("sends earlier turns as history for a visitor's follow-up question", async () => {
+    h.session.data = null;
+    render(<ChatShell />);
+    const s1 = controllableStream();
+    await ask("First question");
+    await s1.emit((hd) => hd.onDone?.({ answer: "First answer", citations: [], followups: [] }));
+    await s1.finish();
+    const s2 = controllableStream();
+    await ask("Second question");
+    expect(s2.body.history).toEqual([{ role: "user", content: "First question" }, { role: "assistant", content: "First answer" }]);
+    await s2.finish();
+  });
+
+  it("asks a visitor who used up the free questions to sign in, and keeps their question", async () => {
+    h.session.data = null;
+    render(<ChatShell />);
+    const s = controllableStream();
+    await ask("One more please");
+    await s.fail(Object.assign(new Error("trial_used"), { status: 429, code: "trial_used" }));
+    expect(await screen.findByText(/used your free questions/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Create free account" })).toHaveAttribute("href", "/auth/register");
+    expect(screen.queryByText("Daily question limit reached. Please try again tomorrow.")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Your question")).toHaveValue("One more please");
+  });
+
+  it("explains when the site-wide free trial is exhausted", async () => {
+    h.session.data = null;
+    render(<ChatShell />);
+    const s = controllableStream();
+    await ask("Hello");
+    await s.fail(Object.assign(new Error("x"), { status: 429, code: "trial_unavailable" }));
+    expect(await screen.findByText(/Free questions are unavailable right now/i)).toBeInTheDocument();
   });
 
   it("shows occasion-aware starters and the ayah of the day on the empty screen", async () => {

@@ -50,6 +50,8 @@ export default function PrivacyPage() {
             <li><strong>Voice questions:</strong> if you use the microphone, the recording is sent to Google for transcription when you stop recording. We do not store the audio, only the text you choose to send.</li>
             <li><strong>Places:</strong> to find prayer times, the place name you type (for example “Dhaka”) is sent to OpenStreetMap&apos;s Nominatim service to look up coordinates. If you save a location in your profile, we store the place name and coordinates.</li>
             <li><strong>Recitation audio:</strong> when you play a recitation, your browser downloads the audio from the islamic.network content network, which can see your IP address as for any web request.</li>
+            <li><strong>Free trial without an account:</strong> visitors can ask a few questions without signing in. Those questions and answers are not stored by us. Your IP address is used only to count how many free questions you have used today.</li>
+            <li><strong>Review by administrators:</strong> to find mistakes and improve answers, authorised administrators can read saved conversations and the feedback you give. Every time an administrator opens a conversation, it is recorded in an audit log. We do not use conversations for advertising and we do not sell them.</li>
             <li><strong>Prices:</strong> zakat uses gold and silver prices fetched by our server from public price services; no information about you is sent.</li>
           </ul>
         </Block>

@@ -120,7 +120,7 @@ Rollback: `git checkout <previous commit>`, repeat steps 2 and 3. Restore data f
 | Reports | Thumbs-down triage: resolve, dismiss or reopen with a note |
 | Insights | Daily / weekly / monthly active users, question language mix (including Banglish), busiest hours, most-cited sources, repeated and unanswered questions |
 | System | Uptime, memory, database sizes, retrieval index state, mail status, administrators, recent errors, warnings |
-| Settings | Daily question limit, hourly voice limit, close sign-ups, site-wide banner message. Super-admin only; applies immediately |
+| Settings | Daily question limit, hourly voice limit, free-trial limits (per visitor and site-wide), close sign-ups, site-wide banner message. Super-admin only; applies immediately |
 | Audit log | Every admin action, including each time an admin opens a user or a conversation |
 
 Rules: a plain admin can read everything and disable normal users; only a super-admin can change roles, delete users or edit settings;
@@ -144,6 +144,7 @@ Current super-admin: `mrj.cse15@gmail.com`.
   with `SHA256SUMS`. It is the only copy of the old data; keep it safe. The old `deen-assistant-backend` MySQL database was left in place.
 - **Logs:** `pm2 logs deen-v2-api`, `pm2 logs deen-v2-web` (rotated by pm2-logrotate). The admin System page shows recent API errors since the last restart.
 - **Email:** password reset uses `SMTP_*`. Test the login without sending mail: create a nodemailer transport with the same settings and call `verify()`.
+- **Win-back email (one time):** `cd apps/api && node --env-file=../../.env.production dist/winback-cli.js` is a dry run that prints how many people would be mailed. To send: add `--send --limit 50 --admin <your-user-id>`. It mails only real, active users who asked at least one question, one email every 2 seconds, and records each send in the audit log so nobody is mailed twice. Gmail allows about 500 emails a day.
 - **Corpus:** re-run `ingest` and `embed` to refresh sources. The in-memory index reloads on API restart.
 - **CI:** `.github/workflows/ci.yml` runs typecheck, tests, web build and `pnpm audit --prod --audit-level=high`.
 - **Security:** no code-execution tool; CSP and security headers in `apps/web/next.config.mjs`; per-IP limits on auth and anonymous traffic,
@@ -163,6 +164,7 @@ Current super-admin: `mrj.cse15@gmail.com`.
 | API tests leave `@example.test` users | Delete them: `delete from "user" where email like '%@example.test'` |
 
 ## Features and API
+Free trial for visitors without an account: `POST /v1/try/chat/stream` (same SSE events, single conversation sent by the page, nothing stored; limits per IP per day and site-wide are admin settings `anon_daily_limit` and `anon_global_daily_limit`, 0 turns it off).
 Chat: `POST /v1/chat` and `POST /v1/chat/stream` (SSE events `status`, `delta`, `reset`, `done`, `error`), history under `/v1/chats`,
 feedback under `/v1/messages/:id/feedback`. The answer language follows the question (Bengali, Arabic, English, and Banglish is answered in Bengali script).
 The agent can play Quran audio, convert Hijri dates, give prayer times by place, build a Ramadan timetable, and calculate zakat and faraid.

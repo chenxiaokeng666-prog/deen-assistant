@@ -9,6 +9,12 @@ import type { Locale } from "@/lib/i18n";
 
 interface Starter { title: string; text: string }
 
+const COPY: Record<Locale, { h1: string; sub: string; ayah: string; askAyah: string; explain: (r: string) => string }> = {
+  en: { h1: "What is your question?", sub: "Assalamu Alaikum! Ask about the Quran, Hadith and daily practice. Every answer shows the sources it is based on.", ayah: "Ayah of the day", askAyah: "Ask about this ayah", explain: (r) => `Explain ${r} and its context` },
+  bn: { h1: "আপনার প্রশ্ন কী?", sub: "আসসালামু আলাইকুম! কুরআন, হাদিস ও দৈনন্দিন আমল সম্পর্কে প্রশ্ন করুন। প্রতিটি উত্তরের সূত্র দেখানো হয়।", ayah: "আজকের আয়াত", askAyah: "এই আয়াত সম্পর্কে জিজ্ঞাসা করুন", explain: (r) => `${r} এবং এর প্রেক্ষাপট ব্যাখ্যা করো` },
+  ar: { h1: "ما هو سؤالك؟", sub: "السلام عليكم! اسأل عن القرآن والحديث والعبادات اليومية. تظهر مع كل إجابة المصادر التي بُنيت عليها.", ayah: "آية اليوم", askAyah: "اسأل عن هذه الآية", explain: (r) => `اشرح ${r} وسياقها` },
+};
+
 const BASE: Record<Locale, Starter[]> = {
   en: [
     { title: "Patience", text: "What does the Quran say about patience?" },
@@ -61,9 +67,9 @@ export function EmptyState({ locale, onPick, children }: { locale: Locale; onPic
 
   return (
     <div className="flex flex-col items-center px-4 py-6 md:py-10 max-w-2xl mx-auto w-full">
-      <h1 className="text-2xl md:text-3xl font-bold text-primary text-center">What is your question?</h1>
+      <h1 className="text-2xl md:text-3xl font-bold text-primary text-center">{COPY[locale].h1}</h1>
       <p className="mt-3 mb-6 text-center text-muted-foreground text-sm md:text-base max-w-lg">
-        Assalamu Alaikum! Ask about the Quran, Hadith and daily practice. Every answer shows the sources it is based on.
+        {COPY[locale].sub}
       </p>
       <div className="w-full">{children}</div>
       <div className="mt-6 grid w-full grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -75,10 +81,10 @@ export function EmptyState({ locale, onPick, children }: { locale: Locale; onPic
         ))}
       </div>
       {ayah && (
-        <section className="mt-8 w-full space-y-2" aria-label="Ayah of the day">
-          <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Sparkles className="h-3.5 w-3.5 text-primary" />Ayah of the day</h2>
+        <section className="mt-8 w-full space-y-2" aria-label={COPY[locale].ayah}>
+          <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Sparkles className="h-3.5 w-3.5 text-primary" />{COPY[locale].ayah}</h2>
           <SourceCard s={ayah} compact />
-          <Button variant="ghost" size="sm" className="text-primary h-8" onClick={() => onPick(`Explain ${refLabel(ayah.ref)} and its context`)}>Ask about this ayah</Button>
+          <Button variant="ghost" size="sm" className="text-primary h-8" onClick={() => onPick(COPY[locale].explain(refLabel(ayah.ref)))}>{COPY[locale].askAyah}</Button>
         </section>
       )}
     </div>

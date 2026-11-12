@@ -21,11 +21,11 @@ export interface StreamHandlers {
 }
 
 /** POST /v1/chat/stream and read Server-Sent Events (EventSource is GET-only). Resolves when the stream ends. */
-export async function streamChat(body: unknown, h: StreamHandlers, signal?: AbortSignal): Promise<void> {
-  const r = await fetch(`${API}/v1/chat/stream`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
+export async function streamChat(body: unknown, h: StreamHandlers, signal?: AbortSignal, path = "/v1/chat/stream"): Promise<void> {
+  const r = await fetch(`${API}${path}`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
   if (!r.ok || !r.body) {
     const data = await r.json().catch(() => ({}));
-    throw Object.assign(new Error(data.error ?? `HTTP ${r.status}`), { status: r.status });
+    throw Object.assign(new Error(data.error ?? `HTTP ${r.status}`), { status: r.status, code: data.error });
   }
   const reader = r.body.getReader();
   const dec = new TextDecoder();

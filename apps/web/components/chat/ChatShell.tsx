@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowDown, Menu, MessageSquarePlus } from "lucide-react";
 import { toast } from "sonner";
@@ -23,6 +24,12 @@ import type { ChatLang, ChatRow, Msg } from "@/lib/chat-types";
 import type { Source } from "@/components/source-card";
 
 const LANG_KEY = "deen:chat-lang";
+/** Free trial copy (visitors without an account get a few questions; nothing is saved). */
+const TRIAL = {
+  en: { soft: "This is a free trial answer and is not saved.", hard: "You have used your free questions for today. Sign in (free) to keep asking and to save your conversations.", off: "Free questions are unavailable right now. Please sign in to ask.", signin: "Sign in", signup: "Create free account" },
+  bn: { soft: "এটি ফ্রি ট্রায়ালের উত্তর, সংরক্ষিত হয়নি।", hard: "আজকের ফ্রি প্রশ্ন শেষ। প্রশ্ন চালিয়ে যেতে ও আলাপ সংরক্ষণ করতে (বিনামূল্যে) সাইন ইন করুন।", off: "এখন ফ্রি প্রশ্ন বন্ধ আছে। প্রশ্ন করতে সাইন ইন করুন।", signin: "সাইন ইন", signup: "ফ্রি অ্যাকাউন্ট খুলুন" },
+  ar: { soft: "هذه إجابة تجريبية مجانية وغير محفوظة.", hard: "استنفدت أسئلتك المجانية اليوم. سجّل الدخول (مجاناً) لمتابعة الأسئلة وحفظ محادثاتك.", off: "الأسئلة المجانية غير متاحة حالياً. سجّل الدخول للسؤال.", signin: "تسجيل الدخول", signup: "إنشاء حساب مجاني" },
+} as const;
 const urlFor = (id: string | null) => (id ? `/?c=${id}` : "/");
 
 export default function ChatShell() {
@@ -42,6 +49,7 @@ export default function ChatShell() {
   const [drawer, setDrawer] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ChatRow | null>(null);
   const [atBottom, setAtBottom] = useState(true);
+  const [gate, setGate] = useState<"none" | "soft" | "hard" | "off">("none");
   const chatIdRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -97,7 +105,7 @@ export default function ChatShell() {
     const text = raw.trim();
     const regen = !!opts.regenerate;
     if (busy || (!regen && !text)) return;
-    if (!user) { toast.error("Please sign in to ask questions."); router.push("/auth/login"); return; }
+    if (!user && regen) { toast.error(TRIAL[locale].signin); router.push("/auth/login"); return; }
     stick.current = true;
     if (regen) setMessages((all) => (all.at(-1)?.role === "assistant" ? all.slice(0, -1) : all));
     else { setInput(""); setMessages((all) => [...all, { id: crypto.randomUUID(), role: "user", content: text }]); }
@@ -105,8 +113,12 @@ export default function ChatShell() {
     const aid = crypto.randomUUID();
     const ctrl = new AbortController(); abortRef.current = ctrl;
     try {
-      await streamChat({ ...(regen ? { regenerate: true } : { message: text }), chatId: chatIdRef.current ?? undefined, locale: lang }, {
+      // Visitors without an account use the free-trial route: single conversation kept in the page only, nothing stored on the server.
+      const trialHistory = !user ? messages.filter((m) => m.content).slice(-6).map((m) => ({ role: m.role, content: m.content.slice(0, 4000) })) : undefined;
+      const body = user ? { ...(regen ? { regenerate: true } : { message: text }), chatId: chatIdRef.current ?? undefined, locale: lang } : { message: text, locale: lang, history: trialHistory };
+      await streamChat(body, {
         onMeta: (m) => {
+          if (!user) return;
           const isNew = chatIdRef.current !== m.chatId;
           chatIdRef.current = m.chatId; setActiveId(m.chatId); window.history.replaceState(null, "", urlFor(m.chatId));
           if (isNew) setChats((c) => [{ id: m.chatId, title: text.slice(0, 60), createdAt: new Date().toISOString() }, ...c]);
@@ -116,12 +128,14 @@ export default function ChatShell() {
         onReset: () => upsertAssistant(aid, () => null),
         // The verified answer replaces the streamed text (unverifiable citations were stripped server-side).
         onDone: (d) => upsertAssistant(aid, () => ({ id: aid, dbId: d.messageId, role: "assistant", content: d.answer, citations: d.citations, audio: d.audio ?? [], followups: d.followups ?? [], rating: 0 })),
-      }, ctrl.signal);
+      }, ctrl.signal, user ? "/v1/chat/stream" : "/v1/try/chat/stream");
+      if (!user) setGate("soft");
     } catch (ex: any) {
       upsertAssistant(aid, () => null);
-      if (ex?.name === "AbortError") toast.message("Stopped");
+      if (!user && ex?.status === 429) { setMessages((all) => all.filter((m) => !(m.role === "user" && m.content === text && m === all.at(-1)))); setGate(ex.code === "trial_unavailable" ? "off" : "hard"); if (!regen) setInput(text); }
+      else if (ex?.name === "AbortError") toast.message("Stopped");
       else toast.error(ex?.status === 429 ? "Daily question limit reached. Please try again tomorrow." : "Something went wrong. Please try again.");
-    } finally { setBusy(false); setStatus(undefined); abortRef.current = null; void refreshChats(); }
+    } finally { setBusy(false); setStatus(undefined); abortRef.current = null; if (user) void refreshChats(); }
   }
 
   async function rate(m: Msg, rating: 1 | -1 | 0, reason?: string) {
@@ -152,6 +166,14 @@ export default function ChatShell() {
   const initials = (user?.name ?? "U").split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
   const title = chats.find((c) => c.id === activeId)?.title ?? "New chat";
 
+  const gateBanner = gate !== "none" && !user ? (
+    <div role="status" className={`mb-2 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm ${gate === "soft" ? "bg-muted/50 text-muted-foreground" : "border-primary/40 bg-primary/5"}`}>
+      <span className="flex-1 min-w-48">{gate === "soft" ? TRIAL[locale].soft : gate === "hard" ? TRIAL[locale].hard : TRIAL[locale].off}</span>
+      <Link href="/auth/login"><Button size="sm" variant={gate === "soft" ? "outline" : "default"}>{TRIAL[locale].signin}</Button></Link>
+      <Link href="/auth/register"><Button size="sm" variant="outline">{TRIAL[locale].signup}</Button></Link>
+    </div>
+  ) : null;
+
   const composer = (
     <Composer value={input} onChange={setInput} onSubmit={() => void send(input)} onStop={() => abortRef.current?.abort()} voice={{ state: voice.state, seconds: voice.seconds, onStart: () => void voice.start(), onStop: voice.stop, onCancel: voice.cancel }} busy={busy} lang={lang} onLang={setLang} autoFocus={showEmpty} />
   );
@@ -172,7 +194,7 @@ export default function ChatShell() {
 
         <div ref={scrollRef} onScroll={onScroll} className="flex-1 overflow-y-auto overscroll-contain" data-testid="thread">
           {showEmpty ? (
-            <EmptyState locale={locale} onPick={(t) => void send(t)}>{composer}</EmptyState>
+            <EmptyState locale={locale} onPick={(t) => void send(t)}>{gateBanner}{composer}</EmptyState>
           ) : (
             <div className="mx-auto w-full max-w-3xl space-y-6 px-3 py-6 md:px-4">
               {messages.map((m) => m.role === "user" ? (
@@ -198,7 +220,7 @@ export default function ChatShell() {
 
         {!showEmpty && (
           <div className="border-t bg-background/95 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur">
-            <div className="mx-auto max-w-3xl">{composer}<p className="mt-1.5 text-center text-[11px] text-muted-foreground">AI can make mistakes. For rulings (fatwa), consult a qualified scholar.</p></div>
+            <div className="mx-auto max-w-3xl">{gateBanner}{composer}<p className="mt-1.5 text-center text-[11px] text-muted-foreground">AI can make mistakes. For rulings (fatwa), consult a qualified scholar.</p></div>
           </div>
         )}
       </section>

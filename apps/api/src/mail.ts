@@ -44,3 +44,17 @@ export function resetEmail(name: string, url: string): Omit<MailMessage, "to"> {
 </td></tr></table></td></tr></table></body></html>`;
   return { subject: "Reset your Deen Assistant password", text, html };
 }
+
+/** One-time "we have moved" email to people who used the old site. Bengali for Bengali-profile users. */
+export function winbackEmail(name: string, locale: string, appUrl = "https://deenassistant.com"): Omit<MailMessage, "to"> {
+  const bn = locale === "bn"; const n = name?.trim() || (bn ? "ভাই/বোন" : "there");
+  const subject = bn ? "দ্বীন অ্যাসিস্ট্যান্ট এখন নতুন রূপে" : "Deen Assistant has a new home";
+  const lines = bn
+    ? [`আসসালামু আলাইকুম ${n},`, "দ্বীন অ্যাসিস্ট্যান্ট নতুন করে তৈরি হয়েছে। আপনার অ্যাকাউন্ট ও আগের সব প্রশ্ন-উত্তর যেমন ছিল তেমনই আছে।", "নতুন যা আছে: কুরআন ও হাদিসের সূত্রসহ দ্রুত উত্তর, কুরআন তিলাওয়াত (১৫০+ ক্বারী), নামাজ ও ইফতারের সময়, যাকাত ক্যালকুলেটর, হিজরি তারিখ, এবং ভয়েসে প্রশ্ন করার সুবিধা।", "আগের মতোই Google বা ইমেইল দিয়ে সাইন ইন করুন।"]
+    : [`Assalamu alaikum ${n},`, "Deen Assistant has been rebuilt. Your account and your earlier conversations are exactly as you left them.", "What is new: faster answers with Quran and Hadith sources, Quran recitation by 150+ reciters, prayer and iftar times, a zakat calculator, Hijri dates, and asking questions by voice.", "Sign in the same way as before, with Google or your email."];
+  const cta = bn ? "খুলুন" : "Open Deen Assistant";
+  const foot = bn ? "এটি একবারের বার্তা। আর পেতে না চাইলে এই ইমেইলের উত্তরে \"STOP\" লিখুন।" : "This is a one-time message. If you would rather not hear from us, reply with \"STOP\".";
+  const text = `${lines.join("\n\n")}\n\n${appUrl}\n\n${foot}\n\nDeen Assistant`;
+  const html = `<!doctype html><html><body style="margin:0;background:#f4f7f5;font-family:Arial,Helvetica,sans-serif;color:#1a2b22"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px"><table role="presentation" width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #dfe8e2"><tr><td style="background:#16a34a;color:#fff;padding:18px 24px;font-size:20px;font-weight:bold">Deen Assistant</td></tr><tr><td style="padding:24px;line-height:1.7;font-size:15px">${lines.map((l) => `<p style="margin:0 0 14px">${esc(l)}</p>`).join("")}<p style="margin:20px 0"><a href="${esc(appUrl)}" style="display:inline-block;background:#16a34a;color:#fff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:bold">${cta}</a></p><p style="margin:0;font-size:12px;color:#566b5f">${esc(foot)}</p></td></tr></table></td></tr></table></body></html>`;
+  return { subject, text, html };
+}
