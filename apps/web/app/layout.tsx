@@ -26,7 +26,6 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, statusBarStyle: "default", title: "Deen Assistant" },
   openGraph: { title: "Deen Assistant", description: "Your Islamic AI Companion", url: "https://deenassistant.com", type: "website", images: [{ url: "/og.png", width: 1200, height: 630, alt: "Deen Assistant" }] },
   twitter: { card: "summary_large_image", title: "Deen Assistant", description: "Your Islamic AI Companion", images: ["/og.png"] },
-  other: { "google-adsense-account": "ca-pub-5720954550467175" },
 };
 export const viewport: Viewport = { themeColor: "#16a34a", width: "device-width", initialScale: 1 }  /* pinch-zoom stays enabled (WCAG 1.4.4) */;
 
@@ -43,7 +42,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           <Toaster />
         </ThemeProvider>
         <Script id="sw-register" strategy="afterInteractive">{`if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').catch(function(){});}`}</Script>
-        <Script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5720954550467175" crossOrigin="anonymous" strategy="afterInteractive" />
       </body>
     </html>
   );
