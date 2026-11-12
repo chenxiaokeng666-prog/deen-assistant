@@ -12,6 +12,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { authClient } from "@/lib/auth-client";
 import { api } from "@/lib/api";
+import { hardNavigate } from "@/lib/auth-nav";
 import { useI18n, type Locale } from "@/lib/i18n";
 import { EVENTS } from "@/lib/constants";
 
@@ -104,7 +105,7 @@ export function MainNav() {
                     <MessageSquarePlus className="h-4 w-4" /> New Chat
                   </DropdownMenuItem>
                   <DropdownMenuItem
-                    onClick={async () => { await authClient.signOut(); router.push("/auth/login"); }}
+                    onClick={async () => { await authClient.signOut().catch(() => {}); hardNavigate("/auth/login"); }}
                     className="text-destructive focus:text-destructive cursor-pointer hover:bg-destructive/10 focus:bg-destructive/10">
                     <LogOut className="h-4 w-4" /> Logout
                   </DropdownMenuItem>

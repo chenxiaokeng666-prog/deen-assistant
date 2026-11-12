@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -13,9 +12,9 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { LogoMark } from "@/components/logo";
 import { GitHubAuthButton, GoogleAuthButton } from "@/components/social-auth";
 import { authClient } from "@/lib/auth-client";
+import { hardNavigate } from "@/lib/auth-nav";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
@@ -33,7 +32,7 @@ export default function LoginPage() {
     const r = await authClient.signIn.email({ email: email.trim().toLowerCase(), password });
     setBusy(false);
     if (r.error) toast.error(r.error.status === 401 || r.error.status === 400 ? "Invalid email or password" : r.error.message || "Login failed");
-    else { toast.success("Welcome back!"); router.push("/"); router.refresh(); }
+    else hardNavigate("/");
   }
 
   return (

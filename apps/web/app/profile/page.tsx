@@ -9,8 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RequireAuth } from "@/components/require-auth";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
+import { hardNavigate } from "@/lib/auth-nav";
 import { api } from "@/lib/api";
 import { useI18n, type Locale } from "@/lib/i18n";
 
@@ -19,7 +19,6 @@ const sel = "flex h-10 w-full rounded-md border border-input bg-background px-3 
 
 function Inner() {
   const { setLocale } = useI18n();
-  const router = useRouter();
   const [delOpen, setDelOpen] = useState(false); const [delText, setDelText] = useState(""); const [delBusy, setDelBusy] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
   const [busy, setBusy] = useState(false);
@@ -36,7 +35,7 @@ function Inner() {
   }
   async function deleteAccount() {
     setDelBusy(true);
-    try { await api("/v1/me", { method: "DELETE", json: { confirm: "DELETE" } }); await authClient.signOut().catch(() => {}); toast.success("Your account has been deleted."); router.push("/"); router.refresh(); }
+    try { await api("/v1/me", { method: "DELETE", json: { confirm: "DELETE" } }); await authClient.signOut().catch(() => {}); hardNavigate("/"); }
     catch { toast.error("Could not delete your account. Please try again or contact us."); setDelBusy(false); }
   }
   const initials = me.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();

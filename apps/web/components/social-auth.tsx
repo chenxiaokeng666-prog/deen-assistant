@@ -1,14 +1,13 @@
 "use client";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { GoogleLogin } from "@react-oauth/google";
 import { Github } from "lucide-react";
 import { toast } from "sonner";
 import { authClient } from "@/lib/auth-client";
+import { hardNavigate } from "@/lib/auth-nav";
 
 /** Google: Google Identity Services button -> ID token verified server-side (same mechanism as the legacy site). */
 export function GoogleAuthButton({ onBusy }: { onBusy?: (b: boolean) => void }) {
-  const router = useRouter();
   if (!process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID) return null;
   return (
     <div className="w-full flex justify-center">
@@ -25,7 +24,7 @@ export function GoogleAuthButton({ onBusy }: { onBusy?: (b: boolean) => void }) 
           const r = await authClient.signIn.social({ provider: "google", idToken: { token: cred.credential } });
           onBusy?.(false);
           if (r.error) toast.error(r.error.message || "Google login failed");
-          else { router.push("/"); router.refresh(); }
+          else hardNavigate("/");
         }}
         onError={() => toast.error("Google login failed")}
       />

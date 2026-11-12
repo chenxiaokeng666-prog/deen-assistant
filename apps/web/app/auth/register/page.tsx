@@ -1,7 +1,6 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -13,9 +12,9 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { LogoMark } from "@/components/logo";
 import { GitHubAuthButton, GoogleAuthButton } from "@/components/social-auth";
 import { authClient } from "@/lib/auth-client";
+import { hardNavigate } from "@/lib/auth-nav";
 
 export default function RegisterPage() {
-  const router = useRouter();
   const [f, setF] = useState({ firstName: "", lastName: "", email: "", password: "", confirm: "" });
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
@@ -28,7 +27,7 @@ export default function RegisterPage() {
     const r = await authClient.signUp.email({ email: f.email.trim().toLowerCase(), password: f.password, name: `${f.firstName} ${f.lastName}`.trim() || f.email });
     setBusy(false);
     if (r.error) toast.error(r.error.message || "Registration failed");
-    else { toast.success("Account created. Welcome!"); router.push("/"); router.refresh(); }
+    else hardNavigate("/");
   }
 
   return (
