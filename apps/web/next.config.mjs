@@ -4,6 +4,8 @@
 const csp = ["frame-ancestors 'self'", "base-uri 'self'", "object-src 'none'", "form-action 'self'", "upgrade-insecure-requests"].join("; ");
 
 export default {
+  // infra/deploy.sh builds into a separate folder (NEXT_DIST_DIR) so a failed build never touches the live one
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   reactStrictMode: true,
   poweredByHeader: false,
   async redirects() { return [{ source: "/login", destination: "/auth/login", permanent: true }, { source: "/register", destination: "/auth/register", permanent: true }, { source: "/history", destination: "/", permanent: false }]; },

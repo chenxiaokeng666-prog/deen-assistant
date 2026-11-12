@@ -82,33 +82,23 @@ The API loads about 40k passage embeddings (about 190 MB) into memory at start a
 Database: the host Postgres, database `deen`. Migrations are in `packages/db/drizzle` and are applied with `pnpm --filter @deen/db migrate` (idempotent).
 
 ## Deploying a change
-Order matters. Two earlier incidents came from skipping it: building without `.env.production` baked the wrong API address into the web app, and restarting from a shell with the development `.env` loaded put `localhost` URLs into the live API, which made social login return 403 ("Invalid origin").
+Use the script. It exists because three earlier hand-deploys took the site down: building without `.env.production` baked `localhost:4000` into the web app, restarting from a shell with the development `.env` made social login return 403, and a failed `next build` deleted the live `.next` folder.
 
 ```
 cd ~/deen-assistant-v2
-git pull
-pnpm install
-pnpm typecheck && pnpm test                      # with DATABASE_URL set for the API tests
-
-# 1) database migrations (only if packages/db changed)
-( set -a; . ./.env.production; set +a; pnpm --filter @deen/db migrate )
-
-# 2) build with production settings loaded
-( set -a; . ./.env.production; set +a; pnpm build )
-
-# 3) restart from a CLEAN environment so only .env.production applies
-env -i HOME=$HOME PATH=$PATH bash -c 'pm2 startOrRestart infra/ecosystem.config.cjs && pm2 save'
+bash infra/deploy.sh --pull          # pull, install, typecheck, back up + migrate, build, swap, restart, verify
+bash infra/deploy.sh --pull --test   # also run the test suites first (needs DATABASE_URL in .env)
+bash infra/deploy.sh --no-migrate    # skip the backup and migrations
 ```
-After restarting, wait about 15 seconds and check:
-```
-curl -s https://deenassistant.com/v1/site-banner                  # {"message":""}
-curl -s -o /dev/null -w '%{http_code}\n' https://deenassistant.com/   # 200
-curl -s -X POST https://deenassistant.com/api/auth/sign-in/social -H 'content-type: application/json' \
-  -H 'origin: https://deenassistant.com' -d '{"provider":"github","callbackURL":"/"}' | grep -o 'redirect_uri=[^&]*'
-# must show https%3A%2F%2Fdeenassistant.com%2Fapi%2Fauth%2Fgithub%2Fcallback, never localhost
-grep -rl 'localhost:4000' apps/web/.next/static || echo "web build OK"
-```
-Rollback: `git checkout <previous commit>`, repeat steps 2 and 3. Restore data from a backup (below) only if a migration damaged it.
+What it does, in order, and stops at the first failure:
+1. Loads only `.env.production`; refuses to continue if `APP_URL` points at localhost.
+2. Installs, typechecks, backs up the database (`infra/backup-db.sh`), applies migrations.
+3. Builds the libraries and API, then builds the web app into `apps/web/.next-new`. **The live `.next` is untouched until this succeeds**, and the build is rejected if it contains `localhost:4000`.
+4. Swaps the new build in and restarts pm2 from a clean environment (`env -i`), so only `.env.production` applies.
+5. Checks the API, the web app, the public home page, `/v1/site-banner`, and that the GitHub sign-in redirect points at the real domain.
+6. If any check fails it puts the previous web build back, restarts, and exits with an error (the failed build stays in `.next-failed` for inspection).
+
+Rolling back later: `git checkout <previous commit>` then `bash infra/deploy.sh`. Restore data from a backup only if a migration damaged it.
 
 ## Admin console
 `/admin` (roles `admin` and `super-admin`). Sections:
@@ -163,7 +153,7 @@ Current super-admin: `mrj.cse15@gmail.com`.
 | Symptom | Cause and fix |
 |---|---|
 | Browser console shows requests to `localhost:4000` | Web was built without `.env.production`. Rebuild with it loaded and restart the web app |
-| Social login returns 403, log says `Invalid origin` | API was started with the development `.env` (`APP_URL` / `API_URL` are localhost). Restart from a clean environment as in [Deploying](#deploying-a-change) |
+| Social login returns 403, log says `Invalid origin` | API was started with the development `.env` (`APP_URL` / `API_URL` are localhost). Deploy with `infra/deploy.sh`, which restarts from a clean environment |
 | `unauthorized` from `/v1/site-banner` or new routes | API still runs old `dist/`. Run `pnpm build`, then restart |
 | After sign-in the page needs a reload | Should not happen: auth flows end with a full page load. Check the browser console for blocked requests |
 | Answers are slow right after a restart | The retrieval index is loading (about 10 s). The System page shows when it is ready |
