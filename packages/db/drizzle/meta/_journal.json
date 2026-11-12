@@ -15,6 +15,13 @@
       "when": 1794508970063,
       "tag": "0001_exotic_dark_phoenix",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794512681275,
+      "tag": "0002_tiny_ultimates",
+      "breakpoints": true
     }
   ]
 }

@@ -10,6 +10,10 @@ const QURAN = [
 const HADITH = [
   { collection: "bukhari", langs: [["ar", "ara"], ["en", "eng"], ["bn", "ben"]] },
   { collection: "muslim", langs: [["ar", "ara"], ["en", "eng"], ["bn", "ben"]] },
+  { collection: "abudawud", langs: [["ar", "ara"], ["en", "eng"], ["bn", "ben"]] },
+  { collection: "tirmidhi", langs: [["ar", "ara"], ["en", "eng"], ["bn", "ben"]] },
+  { collection: "nasai", langs: [["ar", "ara"], ["en", "eng"], ["bn", "ben"]] },
+  { collection: "ibnmajah", langs: [["ar", "ara"], ["en", "eng"], ["bn", "ben"]] },
 ] as const;
 
 async function getJson(url: string) {

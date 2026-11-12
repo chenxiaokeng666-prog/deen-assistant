@@ -1,6 +1,7 @@
 import { google } from "@ai-sdk/google";
 import { generateText, stepCountIs, streamText, tool } from "ai";
 import { z } from "zod";
+import { detectLocale, isValidRef } from "@deen/shared";
 import type { Db } from "@deen/db";
 import { getPassages, search, type PassageView } from "./retrieval.js";
 import { verifyCitations } from "./verify.js";
@@ -15,30 +16,61 @@ export interface AgentInput {
   history?: { role: "user" | "assistant"; content: string }[];
   model?: string;
 }
+export interface AgentStats {
+  model: string; retrieval: "pre" | "tool"; retrievalMs: number; firstTokenMs?: number; latencyMs: number; toolCalls: number;
+  inputTokens?: number; outputTokens?: number;
+}
+export interface AgentResult {
+  answer: string; followups: string[]; citations: PassageView[]; droppedCitations: string[];
+  usage: { inputTokens?: number; outputTokens?: number; totalTokens?: number }; stats: AgentStats;
+}
 
 const MAX_STEPS = 5;
+const MODEL = (i: AgentInput) => i.model ?? process.env.GEMINI_MODEL ?? "gemini-3.8-flash";
+
 /** Shared generation options. Low thinking effort keeps time-to-first-token short; the final step cannot call tools so an answer is always written. */
 function genOptions(input: AgentInput) {
   const level = process.env.GEMINI_THINKING ?? "low";
   return {
-    model: google(input.model ?? process.env.GEMINI_MODEL ?? "gemini-3.8-flash"),
+    model: google(MODEL(input)),
     providerOptions: level === "default" ? undefined : { google: { thinkingConfig: { thinkingLevel: level as "low" | "medium" | "high" } } },
     stopWhen: stepCountIs(MAX_STEPS),
     prepareStep: ({ stepNumber }: { stepNumber: number }) => (stepNumber >= MAX_STEPS - 1 ? { toolChoice: "none" as const } : {}),
   };
 }
 
-export interface AgentResult {
-  answer: string; citations: PassageView[]; droppedCitations: string[];
-  usage: { inputTokens?: number; outputTokens?: number; totalTokens?: number };
+// ---------- retrieval before the model call ("retrieve-then-answer") ----------
+/**
+ * Measured on the same questions: for plain English questions, searching first (no tool round trip) halves the time to
+ * first text with equal source accuracy. For other languages and short follow-ups the model-driven search finds better
+ * sources (raw Banglish retrieval is weak and a rewrite step costs more than it saves), so those keep the tool path.
+ * AGENT_RETRIEVAL=tool|pre forces one mode.
+ */
+function useDirectRetrieval(input: AgentInput): boolean {
+  const mode = process.env.AGENT_RETRIEVAL ?? "auto";
+  if (mode === "tool") return false;
+  if (mode === "pre") return true;
+  const plainEnglish = detectLocale(input.message) === "en" && /^[\x20-\x7E\u2018\u2019\u201C\u201D]+$/.test(input.message);
+  const shortFollowUp = (input.history?.length ?? 0) > 0 && input.message.trim().length < 40;
+  return plainEnglish && !shortFollowUp;
 }
 
+async function retrieveContext(input: AgentInput, seen: Set<string>) {
+  const t0 = Date.now();
+  const hits = await search(input.db, input.message, 10);
+  const ps = await getPassages(input.db, hits.map((h) => h.ref), input.locale);
+  ps.forEach((p) => seen.add(p.ref));
+  const block = ps.map((p) => `[${p.ref}]${p.grade ? ` (grade: ${p.grade})` : ""} ${p.text.slice(0, 600)}`).join("\n");
+  return { block, ms: Date.now() - t0 };
+}
+
+// ---------- tools ----------
 function buildTools(input: AgentInput, seen: Set<string>) {
   const { db, locale } = input;
   return {
     search_scripture: tool({
-      description: "Search Quran ayahs and Hadith (Bukhari, Muslim) by meaning or keywords, in any language. Returns refs with text.",
-      inputSchema: z.object({ query: z.string().describe("Search query, ideally in English") }),
+      description: "Search Quran ayahs and Hadith (Bukhari, Muslim, Abu Dawud, Tirmidhi, Nasa'i, Ibn Majah) by meaning or keywords. Returns refs with text. Use English queries.",
+      inputSchema: z.object({ query: z.string().describe("Search query in English") }),
       execute: async ({ query }) => {
         const hits = await search(db, query, 8);
         const ps = await getPassages(db, hits.map((h) => h.ref), locale);
@@ -48,7 +80,7 @@ function buildTools(input: AgentInput, seen: Set<string>) {
     }),
     get_passage: tool({
       description: "Fetch a specific passage by ref, e.g. quran:2:255 or hadith:bukhari:1.",
-      inputSchema: z.object({ ref: z.string().regex(/^(quran:\d{1,3}:\d{1,3}|hadith:[a-z]+:\d+)$/) }),
+      inputSchema: z.object({ ref: z.string().refine(isValidRef, "invalid ref") }),
       execute: async ({ ref }) => {
         const ps = await getPassages(db, [ref], locale);
         ps.forEach((p) => seen.add(p.ref));
@@ -85,59 +117,82 @@ function buildTools(input: AgentInput, seen: Set<string>) {
   };
 }
 
-export async function runAgent(input: AgentInput): Promise<AgentResult> {
+// ---------- follow-ups ----------
+const FOLLOWUP_MARKER = "FOLLOWUPS:";
+/** Splits the trailing "FOLLOWUPS: a | b | c" line off the answer. */
+export function splitFollowups(text: string): { answer: string; followups: string[] } {
+  const i = text.lastIndexOf(FOLLOWUP_MARKER);
+  if (i === -1) return { answer: text.trim(), followups: [] };
+  const followups = text.slice(i + FOLLOWUP_MARKER.length).split("|").map((s) => s.replace(/[\r\n]+/g, " ").trim()).filter((s) => s.length > 3 && s.length < 140).slice(0, 3);
+  return { answer: text.slice(0, i).trim(), followups };
+}
+
+/** Index up to which text is safe to show while streaming: holds back an unclosed "[" and the FOLLOWUPS line (or its partial prefix). */
+export function safeEnd(s: string): number {
+  let end = s.length;
+  const m = s.indexOf(FOLLOWUP_MARKER);
+  if (m !== -1) end = m;
+  else for (let k = Math.min(FOLLOWUP_MARKER.length - 1, s.length); k >= 3; k--) if (s.endsWith(FOLLOWUP_MARKER.slice(0, k))) { end = s.length - k; break; }
+  const i = s.lastIndexOf("[", end);
+  if (i !== -1 && s.slice(0, end).indexOf("]", i) === -1 && end - i < 80) end = i;
+  return end;
+}
+
+// ---------- message assembly ----------
+async function prepare(input: AgentInput) {
   const seen = new Set<string>();
-  const { db, locale } = input;
   const tools = buildTools(input, seen);
+  let ctx: { block: string; ms: number } | null = null;
+  if (useDirectRetrieval(input)) ctx = await retrieveContext(input, seen);
+  const userContent = ctx?.block ? `${input.message}\n\n<retrieved_passages>\n${ctx.block}\n</retrieved_passages>` : input.message;
+  return {
+    seen, tools, retrievalMs: ctx?.ms ?? 0, hasContext: !!ctx?.block,
+    system: systemPrompt({ locale: input.locale, madhhab: input.madhhab, hasContext: !!ctx?.block }),
+    messages: [...(input.history ?? []), { role: "user" as const, content: userContent }],
+  };
+}
 
-  const res = await generateText({
-    ...genOptions(input),
-    system: systemPrompt({ locale, madhhab: input.madhhab }),
-    messages: [...(input.history ?? []), { role: "user" as const, content: input.message }],
-    tools,
-  });
+const countToolCalls = (steps: { toolCalls?: unknown[] }[]) => steps.reduce((n, s) => n + (s.toolCalls?.length ?? 0), 0);
 
-  const v = await verifyCitations(db, res.text, seen, locale);
-  return { answer: v.answer, citations: v.citations, droppedCitations: v.dropped, usage: { inputTokens: res.usage.inputTokens, outputTokens: res.usage.outputTokens, totalTokens: res.usage.totalTokens } };
+export async function runAgent(input: AgentInput): Promise<AgentResult> {
+  const t0 = Date.now();
+  const p = await prepare(input);
+  const res = await generateText({ ...genOptions(input), system: p.system, messages: p.messages, tools: p.tools });
+  const { answer, followups } = splitFollowups(res.text);
+  const v = await verifyCitations(input.db, answer, p.seen, input.locale);
+  const u = res.totalUsage ?? res.usage;
+  return {
+    answer: v.answer, followups, citations: v.citations, droppedCitations: v.dropped,
+    usage: { inputTokens: u.inputTokens, outputTokens: u.outputTokens, totalTokens: u.totalTokens },
+    stats: { model: MODEL(input), retrieval: p.hasContext ? "pre" : "tool", retrievalMs: p.retrievalMs, latencyMs: Date.now() - t0, toolCalls: countToolCalls(res.steps as any), inputTokens: u.inputTokens, outputTokens: u.outputTokens },
+  };
 }
 
 export type AgentEvent =
   | { type: "status"; tool: string }
   | { type: "delta"; text: string }
   | { type: "reset" }
-  | { type: "done"; answer: string; citations: PassageView[]; droppedCitations: string[] };
-
-/** Index up to which text is safe to show: holds back an unclosed "[" so half-written [quran:2:25 tokens never flicker. */
-export function safeEnd(s: string): number {
-  const i = s.lastIndexOf("[");
-  return i !== -1 && s.indexOf("]", i) === -1 && s.length - i < 80 ? i : s.length;
-}
+  | { type: "done"; answer: string; followups: string[]; citations: PassageView[]; droppedCitations: string[]; stats: AgentStats };
 
 /**
- * Streaming variant. Yields status (tool calls), delta (answer text), reset (a tool step produced interim text that
- * should be discarded) and finally done with the citation-verified answer, which replaces the streamed text.
+ * Streaming variant. Yields status (retrieval / tool calls), delta (answer text), reset (a tool step produced interim text
+ * that should be discarded) and finally done with the citation-verified answer, which replaces the streamed text.
  */
 export async function* runAgentStream(input: AgentInput): AsyncGenerator<AgentEvent> {
-  const seen = new Set<string>();
-  const tools = buildTools(input, seen);
-  const result = streamText({
-    ...genOptions(input),
-    system: systemPrompt({ locale: input.locale, madhhab: input.madhhab }),
-    messages: [...(input.history ?? []), { role: "user" as const, content: input.message }],
-    tools,
-  });
+  const t0 = Date.now();
+  yield { type: "status", tool: "retrieve" };
+  const p = await prepare(input);
+  const result = streamText({ ...genOptions(input), system: p.system, messages: p.messages, tools: p.tools });
 
-  let stepText = "";
-  let emitted = 0;
-  let finalText = "";
+  let stepText = "", emitted = 0, finalText = "", firstTokenMs: number | undefined, toolCalls = 0;
   for await (const part of result.fullStream) {
     switch (part.type) {
       case "start-step": stepText = ""; emitted = 0; break;
-      case "tool-call": yield { type: "status", tool: part.toolName }; break;
+      case "tool-call": toolCalls++; yield { type: "status", tool: part.toolName }; break;
       case "text-delta": {
         stepText += part.text;
         const end = safeEnd(stepText);
-        if (end > emitted) { yield { type: "delta", text: stepText.slice(emitted, end) }; emitted = end; }
+        if (end > emitted) { firstTokenMs ??= Date.now() - t0; yield { type: "delta", text: stepText.slice(emitted, end) }; emitted = end; }
         break;
       }
       case "finish-step":
@@ -145,13 +200,20 @@ export async function* runAgentStream(input: AgentInput): AsyncGenerator<AgentEv
           if (emitted > 0) yield { type: "reset" };
           stepText = ""; emitted = 0;
         } else {
-          if (emitted < stepText.length) yield { type: "delta", text: stepText.slice(emitted) };
+          const end = safeEnd(stepText);
+          if (emitted < end) yield { type: "delta", text: stepText.slice(emitted, end) };
           finalText = stepText;
         }
         break;
       case "error": throw part.error instanceof Error ? part.error : new Error(String(part.error));
     }
   }
-  const v = await verifyCitations(input.db, finalText, seen, input.locale);
-  yield { type: "done", answer: v.answer, citations: v.citations, droppedCitations: v.dropped };
+  const { answer, followups } = splitFollowups(finalText);
+  const v = await verifyCitations(input.db, answer, p.seen, input.locale);
+  let usage: { inputTokens?: number; outputTokens?: number } = {};
+  try { usage = await result.totalUsage; } catch { /* usage is best-effort */ }
+  yield {
+    type: "done", answer: v.answer, followups, citations: v.citations, droppedCitations: v.dropped,
+    stats: { model: MODEL(input), retrieval: p.hasContext ? "pre" : "tool", retrievalMs: p.retrievalMs, firstTokenMs, latencyMs: Date.now() - t0, toolCalls, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens },
+  };
 }

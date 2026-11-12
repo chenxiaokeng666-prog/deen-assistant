@@ -20,25 +20,37 @@ interface Index { refs: string[]; mat: Float32Array; dim: number; norms: Float32
 let indexPromise: Promise<Index> | null = null;
 
 /**
- * Loads all English-passage embeddings into memory once (≈21k × 768 floats).
+ * Loads all English-passage embeddings into memory once (≈40k × 768 floats ≈ 125 MB).
  * Reads the array as text and parses it manually: much faster than the driver's generic real[] parser.
  */
 function loadIndex(db: Db): Promise<Index> {
   indexPromise ??= (async () => {
     const t0 = Date.now();
-    const res = await db.execute(sql`select ref, embedding::text as emb from passage p join source s on s.id = p.source_id where s.language = 'en' and p.embedding is not null`);
-    const rows = res.rows as { ref: string; emb: string }[];
-    const dim = 768;
-    const mat = new Float32Array(rows.length * dim);
-    const norms = new Float32Array(rows.length);
-    rows.forEach((row, i) => {
-      const parts = row.emb.slice(1, -1).split(",");
-      let n = 0;
-      for (let k = 0; k < dim; k++) { const v = parseFloat(parts[k]!); mat[i * dim + k] = v; n += v * v; }
-      norms[i] = Math.sqrt(n) || 1;
-    });
-    console.log(`retrieval index ready: ${rows.length} passages in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-    return { refs: rows.map((r) => r.ref), mat, dim, norms };
+    const dim = 768, CHUNK = 2000;
+    const refs: string[] = [];
+    let mat = new Float32Array(CHUNK * dim * 8);
+    const norms: number[] = [];
+    let lastId = 0;
+    // Keyset-paginated so only ~2000 text rows are in memory at a time (the full set as strings would be ~hundreds of MB).
+    for (;;) {
+      // Pick the next ids first (cheap), then convert only those rows to text. Converting before LIMIT made each chunk scan every remaining row.
+      const res = await db.execute(sql`with ids as materialized (
+          select p2.id from passage p2 join source s on s.id = p2.source_id
+          where s.language = 'en' and p2.embedding is not null and p2.id > ${lastId} order by p2.id limit ${CHUNK})
+        select p.id, p.ref, p.embedding::text as emb from passage p join ids on ids.id = p.id order by p.id`);
+      const rows = res.rows as { id: number; ref: string; emb: string }[];
+      if (!rows.length) break;
+      if ((refs.length + rows.length) * dim > mat.length) { const bigger = new Float32Array(mat.length * 2); bigger.set(mat); mat = bigger; }
+      for (const row of rows) {
+        const parts = row.emb.slice(1, -1).split(",");
+        const o = refs.length * dim; let n = 0;
+        for (let k = 0; k < dim; k++) { const v = parseFloat(parts[k]!); mat[o + k] = v; n += v * v; }
+        norms.push(Math.sqrt(n) || 1); refs.push(row.ref);
+      }
+      lastId = rows[rows.length - 1]!.id;
+    }
+    console.log(`retrieval index ready: ${refs.length} passages in ${((Date.now() - t0) / 1000).toFixed(1)}s, ${(mat.byteLength / 1048576).toFixed(0)} MB`);
+    return { refs, mat: mat.slice(0, refs.length * dim), dim, norms: Float32Array.from(norms) }; // slice copies: drops the doubling slack
   })().catch((e) => { indexPromise = null; throw e; });
   return indexPromise;
 }

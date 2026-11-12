@@ -115,8 +115,27 @@ export const message = pgTable("message", {
   role: text("role").notNull(),
   content: text("content").notNull(),
   citations: jsonb("citations").$type<string[]>().notNull().default([]),
+  followups: jsonb("followups").$type<string[]>().notNull().default([]),
+  // Per-answer telemetry (assistant messages): model, tokens, latency, how the sources were retrieved
+  model: text("model"),
+  inputTokens: integer("input_tokens"),
+  outputTokens: integer("output_tokens"),
+  latencyMs: integer("latency_ms"),
+  firstTokenMs: integer("first_token_ms"),
+  toolCalls: integer("tool_calls"),
+  retrieval: text("retrieval"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
+
+/** Thumbs up/down (+ optional reason) per answer, one per user. */
+export const feedback = pgTable("feedback", {
+  id: serial("id").primaryKey(),
+  messageId: integer("message_id").notNull().references(() => message.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  rating: integer("rating").notNull(), // 1 | -1
+  reason: text("reason"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("feedback_message_user").on(t.messageId, t.userId)]);
 
 // ---- Personal features ----
 export const bookmark = pgTable("bookmark", {
