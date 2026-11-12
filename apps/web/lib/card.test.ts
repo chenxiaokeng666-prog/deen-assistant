@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { H, W, renderCard } from "./card";

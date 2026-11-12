@@ -13,6 +13,8 @@ async function block(text: string, family: string, file: string, size: number, o
   let t = text, s = size;
   const render = async (txt: string, sz: number) => {
     const img = await sharp({ text: { text: `<span foreground="${o.color}"${o.weight ? ` weight="${o.weight}"` : ""}>${o.ltr ? "‪" : ""}${esc(txt)}${o.ltr ? "‬" : ""}</span>`, font: `${family} ${sz}`, fontfile: FONT(file), width: o.width, wrap: "word", align: o.align ?? "left", rgba: true, spacing: Math.round(sz * 0.32) } }).png().toBuffer({ resolveWithObject: true });
+    // A single unbreakable word can be wider than the box: shrink it to fit rather than failing the whole card
+    if (img.info.width > o.width) { const r = await sharp(img.data).resize({ width: o.width }).png().toBuffer({ resolveWithObject: true }); return { buf: r.data, w: r.info.width, h: r.info.height }; }
     return { buf: img.data, w: img.info.width, h: img.info.height };
   };
   for (let i = 0; i < 7; i++) {
@@ -67,8 +69,8 @@ export async function renderCard(c: CardInput): Promise<Buffer> {
   const tr = await block(c.text, bn ? "Noto Sans Bengali" : "Noto Sans", bn ? "NotoSansBengali-Medium.ttf" : "NotoSans-Medium.ttf", ar ? 30 : 38, { width: innerW, align: "centre", color: ar ? MIST : "#ffffff", ltr: true, maxH: avail - (ar?.h ?? 0) - gap });
   const total = (ar?.h ?? 0) + gap + tr.h;
   let y = top + Math.max(0, Math.round((avail - total) / 2));
-  if (ar) { layers.push({ input: ar.buf, left: PADX, top: y }); y += ar.h; layers.push({ input: divider(), left: Math.round((W - 260) / 2), top: y + 9 }); y += gap; }
-  layers.push({ input: tr.buf, left: PADX, top: y });
+  if (ar) { layers.push({ input: ar.buf, left: Math.round((W - ar.w) / 2), top: y }); y += ar.h; layers.push({ input: divider(), left: Math.round((W - 260) / 2), top: y + 9 }); y += gap; }
+  layers.push({ input: tr.buf, left: Math.round((W - tr.w) / 2), top: y });
 
   const foot = await block("deenassistant.com", "Noto Sans", "NotoSans-Medium.ttf", 24, { width: 400, align: "centre", color: GOLD });
   layers.push({ input: foot.buf, left: Math.round((W - foot.w) / 2), top: H - 70 });
