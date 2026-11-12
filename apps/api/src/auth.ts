@@ -4,8 +4,9 @@ import * as schema from "@deen/db";
 import type { Db } from "@deen/db";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
 import bcrypt from "bcryptjs";
+import { resetEmail, type Mailer } from "./mail.js";
 
-export function createAuth(db: Db) {
+export function createAuth(db: Db, mailer: Mailer | null = null) {
   const social: Record<string, { clientId: string; clientSecret: string; redirectURI?: string }> = {};
   // Google: the web app signs in with Google Identity Services and sends the ID token (as the legacy app did),
   // so no redirect URI is involved. GitHub: reuse the callback URL already registered with the legacy GitHub app.
@@ -21,6 +22,12 @@ export function createAuth(db: Db) {
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,
+      resetPasswordTokenExpiresIn: 60 * 60,
+      // Not awaited on purpose: response time must not reveal whether the address has an account.
+      sendResetPassword: async ({ user, url }: { user: { email: string; name: string }; url: string }) => {
+        if (!mailer) { console.warn("password reset requested but SMTP is not configured; no email sent"); return; }
+        void mailer.send({ to: user.email, ...resetEmail(user.name, url) }).catch((e) => console.error("reset email failed:", (e as Error).message));
+      },
       password: {
         hash: (password: string) => hashPassword(password),
         // Legacy Laravel accounts carry bcrypt ($2y$) hashes; new accounts use Better Auth's scrypt.
@@ -31,6 +38,7 @@ export function createAuth(db: Db) {
     socialProviders: social,
     // Existing users are matched by provider id, then by verified email; failures return to our own login page.
     account: { accountLinking: { enabled: true, trustedProviders: ["google", "github"] } },
+    advanced: { ipAddress: { ipAddressHeaders: ["x-forwarded-for"] } }, // nginx sets it; avoids one shared rate-limit bucket
     onAPIError: { errorURL: "/auth/login" },
   });
 }
