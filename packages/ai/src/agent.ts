@@ -1,27 +1,32 @@
 import { google } from "@ai-sdk/google";
 import { generateText, stepCountIs, streamText, tool } from "ai";
 import { z } from "zod";
-import { detectLocale, isValidRef } from "@deen/shared";
+import { AYAH_COUNTS, SURAH_NAMES, ayahAudioUrl, ayahReciterFor, detectLocale, findReciter, getSurahReciter, isAyah, isValidRef, surahAudioUrl } from "@deen/shared";
 import type { Db } from "@deen/db";
 import { getPassages, search, type PassageView } from "./retrieval.js";
 import { verifyCitations } from "./verify.js";
 import { systemPrompt } from "./prompts.js";
-import { toHijri } from "./tools/hijri.js";
-import { prayerTimes, qiblaDirection } from "./tools/prayer.js";
-import { calculateZakat } from "./tools/zakat.js";
+import { convertDate } from "./tools/hijri.js";
+import { METHOD_NAMES, prayerTimes, qiblaDirection, timeZoneFor, type MethodName } from "./tools/prayer.js";
+import { ramadanCalendar } from "./tools/ramadan.js";
+import { geocode } from "./tools/geocode.js";
+import { getMetalPrices } from "./tools/prices.js";
+import { calculateZakat, type Madhhab } from "./tools/zakat.js";
 import { calculateFaraid } from "./tools/faraid.js";
 
 export interface AgentInput {
   db: Db; message: string; locale: "bn" | "ar" | "en"; madhhab: string;
   history?: { role: "user" | "assistant"; content: string }[];
   model?: string;
+  /** The user's preferred reciter id (profile), used when they ask to play a recitation without naming one. */
+  reciter?: string;
 }
 export interface AgentStats {
   model: string; retrieval: "pre" | "tool"; retrievalMs: number; firstTokenMs?: number; latencyMs: number; toolCalls: number;
   inputTokens?: number; outputTokens?: number;
 }
 export interface AgentResult {
-  answer: string; followups: string[]; citations: PassageView[]; droppedCitations: string[];
+  answer: string; followups: string[]; citations: PassageView[]; droppedCitations: string[]; audio: AudioItem[];
   usage: { inputTokens?: number; outputTokens?: number; totalTokens?: number }; stats: AgentStats;
 }
 
@@ -65,7 +70,19 @@ async function retrieveContext(input: AgentInput, seen: Set<string>) {
 }
 
 // ---------- tools ----------
-function buildTools(input: AgentInput, seen: Set<string>) {
+export interface AudioItem { kind: "surah" | "ayah"; surah: number; ayah?: number; title: string; reciter: string; url: string }
+
+async function resolvePlace(a: { place?: string; lat?: number; lng?: number; timeZone?: string }): Promise<{ lat: number; lng: number; name?: string; timeZone: string } | { error: string }> {
+  if (a.lat != null && a.lng != null) return { lat: a.lat, lng: a.lng, timeZone: a.timeZone ?? timeZoneFor(a.lat, a.lng) };
+  if (!a.place?.trim()) return { error: "Ask the user for their city or area (or coordinates)." };
+  try {
+    const p = await geocode(a.place);
+    return p ? { lat: p.lat, lng: p.lng, name: p.name, timeZone: p.timeZone } : { error: `Could not find a place called "${a.place}". Ask the user for a nearby city.` };
+  } catch { return { error: "The location service is unavailable. Ask the user for coordinates or try again." }; }
+}
+const methodEnum = z.enum(METHOD_NAMES as [string, ...string[]]);
+
+function buildTools(input: AgentInput, seen: Set<string>, audio: AudioItem[]) {
   const { db, locale } = input;
   return {
     search_scripture: tool({
@@ -87,24 +104,64 @@ function buildTools(input: AgentInput, seen: Set<string>) {
         return ps[0] ? { ref, text: ps[0].text, grade: ps[0].grade } : { error: "not found" };
       },
     }),
-    hijri_date: tool({
-      description: "Convert a Gregorian date (ISO, default today) to the Hijri date.",
-      inputSchema: z.object({ date: z.string().optional() }),
-      execute: async ({ date }) => toHijri(date ? new Date(date) : new Date(), locale),
+    play_quran_audio: tool({
+      description: "Play a Quran recitation in the chat. Use whenever the user asks to listen to, play or hear a surah (or one verse). surah is 1-114 (map names like Al-Fatihah=1, Yasin=36, Al-Kahf=18, Ar-Rahman=55, Al-Mulk=67). ayah is optional (a single verse). reciter is optional: a name like \"Alafasy\" or \"Abdul Basit\"; default is the user's preferred reciter.",
+      inputSchema: z.object({ surah: z.number().int().min(1).max(114), ayah: z.number().int().min(1).optional(), reciter: z.string().optional() }),
+      execute: async ({ surah, ayah, reciter }) => {
+        if (ayah != null && !isAyah(surah, ayah)) return { error: `Surah ${surah} has only ${AYAH_COUNTS[surah - 1]} verses.` };
+        const asked = reciter ? findReciter(reciter) : null;
+        const pref = getSurahReciter(input.reciter);
+        const r = asked ?? pref;
+        const name = SURAH_NAMES[surah - 1]!;
+        const item: AudioItem = ayah
+          ? { kind: "ayah", surah, ayah, title: `Surah ${name} · ayah ${ayah}`, reciter: ayahReciterFor(r.id).name, url: ayahAudioUrl(r.id, surah, ayah) }
+          : { kind: "surah", surah, title: `Surah ${name}`, reciter: r.name, url: surahAudioUrl(r.id, surah) };
+        if (!audio.some((x) => x.url === item.url)) audio.push(item);
+        return { playing: item.title, reciter: item.reciter, ...(reciter && !asked ? { note: `Could not match the reciter "${reciter}", so the user's default reciter is used.` } : {}) };
+      },
+    }),
+    convert_date: tool({
+      description: "Convert between Gregorian and Hijri dates. direction g2h: date is a Gregorian YYYY-MM-DD (omit for today). direction h2g: date is the Hijri date as YYYY-MM-DD (e.g. 1448-09-01).",
+      inputSchema: z.object({ direction: z.enum(["g2h", "h2g"]), date: z.string().optional() }),
+      execute: async ({ direction, date }) => convertDate(direction, date, locale),
     }),
     prayer_times: tool({
-      description: "Prayer times for coordinates. Requires latitude, longitude and IANA timeZone.",
-      inputSchema: z.object({ lat: z.number(), lng: z.number(), timeZone: z.string(), date: z.string().optional(), hanafiAsr: z.boolean().optional() }),
-      execute: async (a) => ({ ...prayerTimes({ ...a, date: a.date ? new Date(a.date) : undefined }), qiblaDegrees: qiblaDirection(a.lat, a.lng) }),
+      description: "Prayer times and Qibla for a place on a date (default today). Give the city/area name in `place`; coordinates are optional. The calculation method and Asr school default to the region.",
+      inputSchema: z.object({ place: z.string().optional(), lat: z.number().optional(), lng: z.number().optional(), date: z.string().optional(), method: methodEnum.optional(), hanafiAsr: z.boolean().optional() }),
+      execute: async (a) => {
+        const loc = await resolvePlace(a); if ("error" in loc) return loc;
+        const t = prayerTimes({ lat: loc.lat, lng: loc.lng, date: a.date, method: a.method as MethodName | undefined, hanafiAsr: a.hanafiAsr, timeZone: loc.timeZone });
+        const d = convertDate("g2h", a.date, locale);
+        return { place: loc.name ?? a.place, ...t, qiblaDegrees: qiblaDirection(loc.lat, loc.lng), hijri: "error" in d ? undefined : d.formatted };
+      },
+    }),
+    ramadan_calendar: tool({
+      description: "Ramadan timetable for a Hijri year (e.g. 1448) at a place: for each day when sehri ends (Fajr) and when to break the fast (iftar/Maghrib). Present it as a compact table.",
+      inputSchema: z.object({ year: z.number().int().describe("Hijri year, e.g. 1448"), place: z.string().optional(), lat: z.number().optional(), lng: z.number().optional(), method: methodEnum.optional(), hanafiAsr: z.boolean().optional() }),
+      execute: async (a) => {
+        const loc = await resolvePlace(a); if ("error" in loc) return loc;
+        const c = ramadanCalendar({ year: a.year, lat: loc.lat, lng: loc.lng, method: a.method as MethodName | undefined, hanafiAsr: a.hanafiAsr, timeZone: loc.timeZone, locale });
+        return "error" in c ? c : { place: loc.name ?? a.place, ...c };
+      },
     }),
     zakat_calculator: tool({
-      description: "Compute zakat. All amounts in the user's currency; ask the user for missing values and current gold/silver prices.",
+      description: "Compute zakat. Ask the user only for what is missing (their currency and the assets/debts they have). Gold and silver prices are fetched automatically for the currency unless provided. All amounts in the same currency.",
       inputSchema: z.object({
-        cash: z.number().default(0), goldGrams: z.number().default(0), silverGrams: z.number().default(0),
-        investments: z.number().default(0), businessAssets: z.number().default(0), receivables: z.number().default(0), debts: z.number().default(0),
-        goldPricePerGram: z.number(), silverPricePerGram: z.number(), nisabBasis: z.enum(["silver", "gold"]).default("silver"),
+        currency: z.string().default("USD"), madhhab: z.enum(["hanafi", "shafii", "maliki", "hanbali", "jafari", "none"]).optional(), nisabBasis: z.enum(["silver", "gold"]).optional(), includeJewelry: z.boolean().optional(), hawlCompleted: z.boolean().optional(),
+        cash: z.number().optional(), bankDeposits: z.number().optional(), receivables: z.number().optional(), investments: z.number().optional(), tradeGoods: z.number().optional(), investmentProperties: z.number().optional(), otherIncome: z.number().optional(),
+        goldGrams: z.number().optional(), silverGrams: z.number().optional(), jewelryGoldGrams: z.number().optional(), jewelrySilverGrams: z.number().optional(),
+        irrigatedCrops: z.number().optional(), rainFedCrops: z.number().optional(), miningOrTreasure: z.number().optional(),
+        debts: z.number().optional(), duesPayable: z.number().optional(), necessaryExpenses: z.number().optional(),
+        goldPricePerGram: z.number().optional(), silverPricePerGram: z.number().optional(),
       }),
-      execute: async (a) => calculateZakat(a),
+      execute: async (a) => {
+        let { goldPricePerGram: g, silverPricePerGram: s } = a; let priceNote: Record<string, unknown> = {};
+        if (g == null || s == null) {
+          try { const p = await getMetalPrices(a.currency); g ??= p.goldPerGram; s ??= p.silverPerGram; priceNote = { pricesUsed: { goldPerGram: g, silverPerGram: s, fetchedAt: p.fetchedAt } }; }
+          catch { return { error: `Could not fetch current gold and silver prices for ${a.currency}. Ask the user for today's price per gram of gold and silver.` }; }
+        }
+        return { ...calculateZakat({ ...a, madhhab: (a.madhhab ?? (input.madhhab as Madhhab)) || "none", goldPricePerGram: g!, silverPricePerGram: s! }), ...priceNote };
+      },
     }),
     faraid_calculator: tool({
       description: "Simplified inheritance split for spouse, parents, sons, daughters only. Educational.",
@@ -141,12 +198,13 @@ export function safeEnd(s: string): number {
 // ---------- message assembly ----------
 async function prepare(input: AgentInput) {
   const seen = new Set<string>();
-  const tools = buildTools(input, seen);
+  const audio: AudioItem[] = [];
+  const tools = buildTools(input, seen, audio);
   let ctx: { block: string; ms: number } | null = null;
   if (useDirectRetrieval(input)) ctx = await retrieveContext(input, seen);
   const userContent = ctx?.block ? `${input.message}\n\n<retrieved_passages>\n${ctx.block}\n</retrieved_passages>` : input.message;
   return {
-    seen, tools, retrievalMs: ctx?.ms ?? 0, hasContext: !!ctx?.block,
+    seen, tools, audio, retrievalMs: ctx?.ms ?? 0, hasContext: !!ctx?.block,
     system: systemPrompt({ locale: input.locale, madhhab: input.madhhab, hasContext: !!ctx?.block }),
     messages: [...(input.history ?? []), { role: "user" as const, content: userContent }],
   };
@@ -162,7 +220,7 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
   const v = await verifyCitations(input.db, answer, p.seen, input.locale);
   const u = res.totalUsage ?? res.usage;
   return {
-    answer: v.answer, followups, citations: v.citations, droppedCitations: v.dropped,
+    answer: v.answer, followups, citations: v.citations, droppedCitations: v.dropped, audio: p.audio,
     usage: { inputTokens: u.inputTokens, outputTokens: u.outputTokens, totalTokens: u.totalTokens },
     stats: { model: MODEL(input), retrieval: p.hasContext ? "pre" : "tool", retrievalMs: p.retrievalMs, latencyMs: Date.now() - t0, toolCalls: countToolCalls(res.steps as any), inputTokens: u.inputTokens, outputTokens: u.outputTokens },
   };
@@ -172,7 +230,7 @@ export type AgentEvent =
   | { type: "status"; tool: string }
   | { type: "delta"; text: string }
   | { type: "reset" }
-  | { type: "done"; answer: string; followups: string[]; citations: PassageView[]; droppedCitations: string[]; stats: AgentStats };
+  | { type: "done"; answer: string; followups: string[]; citations: PassageView[]; droppedCitations: string[]; audio: AudioItem[]; stats: AgentStats };
 
 /**
  * Streaming variant. Yields status (retrieval / tool calls), delta (answer text), reset (a tool step produced interim text
@@ -213,7 +271,7 @@ export async function* runAgentStream(input: AgentInput): AsyncGenerator<AgentEv
   let usage: { inputTokens?: number; outputTokens?: number } = {};
   try { usage = await result.totalUsage; } catch { /* usage is best-effort */ }
   yield {
-    type: "done", answer: v.answer, followups, citations: v.citations, droppedCitations: v.dropped,
+    type: "done", answer: v.answer, followups, citations: v.citations, droppedCitations: v.dropped, audio: p.audio,
     stats: { model: MODEL(input), retrieval: p.hasContext ? "pre" : "tool", retrievalMs: p.retrievalMs, firstTokenMs, latencyMs: Date.now() - t0, toolCalls, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens },
   };
 }

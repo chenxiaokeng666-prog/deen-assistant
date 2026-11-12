@@ -53,6 +53,8 @@ export const profile = pgTable("profile", {
   latitude: real("latitude"),
   longitude: real("longitude"),
   calcMethod: text("calc_method").notNull().default("MuslimWorldLeague"),
+  reciter: text("reciter").notNull().default("ar.alafasy"),
+  placeName: text("place_name"), // human-readable location (from geocoding) shown next to the saved coordinates
   // Carried over from the legacy (Laravel) system
   role: text("role").notNull().default("user"), // user | admin | super-admin
   isActive: boolean("is_active").notNull().default(true),
@@ -116,6 +118,8 @@ export const message = pgTable("message", {
   content: text("content").notNull(),
   citations: jsonb("citations").$type<string[]>().notNull().default([]),
   followups: jsonb("followups").$type<string[]>().notNull().default([]),
+  /** Recitations played in this answer (surah or single verse): {kind, surah, ayah?, title, reciter, url} */
+  audio: jsonb("audio").$type<{ kind: "surah" | "ayah"; surah: number; ayah?: number; title: string; reciter: string; url: string }[]>().notNull().default([]),
   // Per-answer telemetry (assistant messages): model, tokens, latency, how the sources were retrieved
   model: text("model"),
   inputTokens: integer("input_tokens"),

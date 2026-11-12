@@ -13,7 +13,7 @@ export type Citation = z.infer<typeof Citation>;
 export const ChatRequest = z.object({
   message: z.string().min(1).max(4000),
   locale: z.enum(["auto", "bn", "ar", "en"]).default("auto"),
-  madhhab: z.enum(["hanafi", "maliki", "shafii", "hanbali", "jafari", "none"]).default("none"),
+  madhhab: z.enum(["hanafi", "maliki", "shafii", "hanbali", "jafari", "none"]).optional(), // omitted = use the saved profile
 });
 export type ChatRequest = z.infer<typeof ChatRequest>;
 
@@ -56,3 +56,5 @@ export function detectLocale(text: string, fallback: "bn" | "ar" | "en" = "en"):
   if (hits >= 2 || (hits >= 1 && hits / words.length >= 0.2)) return "bn";
   return "en";
 }
+
+export * from "./quran-audio.js";

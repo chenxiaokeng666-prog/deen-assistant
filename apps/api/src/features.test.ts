@@ -135,3 +135,32 @@ describe("daily ayah and compression", () => {
     await s.text();
   });
 });
+
+describe("voice transcription endpoint", () => {
+  const sent: any[] = [];
+  const vapp = createApp({ db, agentStream: stream as any, transcribe: (async (d: Uint8Array, t: string, hint?: string) => { sent.push({ bytes: d.byteLength, t, hint }); return "What does the Quran say about patience?"; }) as any });
+  const call = (h: any, body: BodyInit | null, type = "audio/webm;codecs=opus", q = "") => vapp.request(`/v1/transcribe${q}`, { method: "POST", headers: { ...h, "content-type": type }, body });
+  it("requires login, accepts browser recordings, and passes the language hint", async () => {
+    expect((await vapp.request("/v1/transcribe", { method: "POST", headers: { "content-type": "audio/webm" }, body: new Uint8Array(2000) })).status).toBe(401);
+    const { h: base } = await signUp("voice"); const h = { cookie: base.cookie, origin: "http://localhost:3000" };
+    sent.length = 0;
+    const r = await call(h, new Uint8Array(5000), "audio/webm;codecs=opus", "?lang=bn");
+    expect(r.status).toBe(200); expect(await r.json()).toEqual({ text: "What does the Quran say about patience?" });
+    expect(sent[0]).toMatchObject({ bytes: 5000, t: "audio/webm", hint: "bn" }); // codec parameters are stripped
+    expect((await call(h, new Uint8Array(5000), "video/webm")).status).toBe(200); // some browsers label audio-only webm as video/webm
+  });
+  it("rejects wrong types (415), oversize audio (413) and treats tiny clips as silence without calling the model", async () => {
+    const { h: base } = await signUp("voice2"); const h = { cookie: base.cookie, origin: "http://localhost:3000" }; sent.length = 0;
+    expect((await call(h, new Uint8Array(5000), "application/json")).status).toBe(415); expect((await call(h, new Uint8Array(5000), "text/plain")).status).toBe(415);
+    expect((await call(h, new Uint8Array(2_000_000))).status).toBe(413);
+    expect(await (await call(h, new Uint8Array(100))).json()).toEqual({ text: "" }); expect(sent).toHaveLength(0);
+  });
+  it("returns 502 when the transcription service fails", async () => {
+    const bad = createApp({ db, transcribe: (async () => { throw new Error("upstream"); }) as any });
+    const su = await bad.request("/api/auth/sign-up/email", { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:3000" }, body: JSON.stringify({ email: `aud-v3-${Date.now()}@example.test`, password: "correct-horse-battery", name: "v3" }) });
+    const cookie = su.headers.getSetCookie().map((x) => x.split(";")[0]).join("; ");
+    created.push(`aud-v3-${Date.now()}@example.test`);
+    const r = await bad.request("/v1/transcribe", { method: "POST", headers: { cookie, origin: "http://localhost:3000", "content-type": "audio/webm" }, body: new Uint8Array(5000) });
+    expect(r.status).toBe(502);
+  });
+});

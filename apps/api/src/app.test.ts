@@ -17,7 +17,12 @@ describe("public endpoints", () => {
     const r = await app.request("/v1/zakat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cash: 10000, goldPricePerGram: 70, silverPricePerGram: 1 }) });
     expect((await r.json()).zakatDue).toBe(250);
   });
-  it("zakat validation", async () => expect((await app.request("/v1/zakat", { method: "POST", body: "{}" })).status).toBe(400));
+  it("zakat validation: negative amounts, bad currency and non-JSON are rejected", async () => {
+    const post = (b: unknown) => app.request("/v1/zakat", { method: "POST", headers: { "content-type": "application/json" }, body: typeof b === "string" ? b : JSON.stringify(b) });
+    expect((await post({ cash: -5, goldPricePerGram: 70, silverPricePerGram: 1 })).status).toBe(400);
+    expect((await post({ currency: "dollars", goldPricePerGram: 70, silverPricePerGram: 1 })).status).toBe(400);
+    expect((await post("not json")).status).toBe(400);
+  });
   it("faraid", async () => {
     const r = await app.request("/v1/faraid", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ estate: 2400, wives: 1, sons: 1, daughters: 1 }) });
     expect(r.status).toBe(200);

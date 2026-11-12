@@ -1,12 +1,13 @@
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { compress } from "hono/compress";
+import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { and, asc, bookmark, chat, desc, dhikrLog, eq, feedback, hifzCard, inArray, isNull, legacyAgentChat, message, profile, sql, user, type Db } from "@deen/db";
-import { ChatRequest, Locale, detectLocale, isValidRef } from "@deen/shared";
-import { calculateFaraid, calculateZakat, getPassages, prayerTimes, qiblaDirection, runAgent, runAgentStream, search, toHijri } from "@deen/ai";
+import { AYAH_COUNTS, AYAH_RECITERS, ChatRequest, DEFAULT_RECITER, Locale, PICKER_RECITERS, SURAH_NAMES, ayahAudioUrl, ayahReciterFor, detectLocale, getSurahReciter, isAyah, isSurah, isValidRef, surahAudioUrl } from "@deen/shared";
+import { MAX_AUDIO_BYTES, METHOD_NAMES, calculateFaraid, calculateZakat, convertDate, geocode, getMetalPrices, getPassages, prayerTimes, qiblaDirection, ramadanCalendar, runAgent, runAgentStream, search, timeZoneFor, transcribeAudio, type MethodName } from "@deen/ai";
 import { createAuth, type Auth } from "./auth.js";
 import { createMailer, type Mailer } from "./mail.js";
 import { review } from "./hifz.js";
@@ -14,17 +15,19 @@ import { createLimiter } from "./ratelimit.js";
 
 type Env = { Variables: { userId: string } };
 
-export interface Deps { db: Db; auth?: Auth; agent?: typeof runAgent; agentStream?: typeof runAgentStream; mailer?: Mailer | null }
+export interface Deps { db: Db; auth?: Auth; agent?: typeof runAgent; agentStream?: typeof runAgentStream; mailer?: Mailer | null; transcribe?: typeof transcribeAudio }
 
 export function createApp(deps: Deps) {
   const { db } = deps;
   const auth = deps.auth ?? createAuth(db, deps.mailer === undefined ? createMailer() : deps.mailer);
   const agent = deps.agent ?? runAgent;
   const agentStream = deps.agentStream ?? runAgentStream;
+  const transcribe = deps.transcribe ?? transcribeAudio;
   const app = new Hono<Env>();
   const chatLimit = createLimiter(Number(process.env.CHAT_DAILY_LIMIT ?? 100), 24 * 60 * 60 * 1000); // legacy setting daily_chat_limit=100
   const anonLimit = createLimiter(120, 60 * 1000);
   const resetLimit = createLimiter(5, 60 * 60 * 1000); // password-reset requests per IP per hour
+  const voiceLimit = createLimiter(Number(process.env.VOICE_HOURLY_LIMIT ?? 60), 60 * 60 * 1000); // transcriptions per user per hour
 
   // Compress JSON (a full surah is ~290 KB), but never the SSE stream: compression would buffer it.
   const gz = compress();
@@ -46,17 +49,67 @@ export function createApp(deps: Deps) {
   app.get("/health", (c) => c.json({ ok: true }));
 
   // ---- public utilities ----
-  app.get("/v1/hijri", (c) => c.json(toHijri(c.req.query("date") ? new Date(c.req.query("date")!) : new Date(), c.req.query("lang") ?? "en")));
-  app.get("/v1/prayer", (c) => {
-    const q = z.object({ lat: z.coerce.number().min(-90).max(90), lng: z.coerce.number().min(-180).max(180), tz: z.string().default("UTC"), hanafi: z.coerce.boolean().default(false), date: z.string().optional() }).safeParse(c.req.query());
+  const LocQ = { place: z.string().trim().min(2).max(120).optional(), lat: z.coerce.number().min(-90).max(90).optional(), lng: z.coerce.number().min(-180).max(180).optional(), tz: z.string().optional() };
+  /** place name or coordinates -> {lat, lng, timeZone, name?}; null + 404/502 body when it cannot be resolved */
+  async function locate(q: { place?: string; lat?: number; lng?: number; tz?: string }) {
+    if (q.lat != null && q.lng != null) return { lat: q.lat, lng: q.lng, timeZone: q.tz ?? timeZoneFor(q.lat, q.lng), name: undefined as string | undefined };
+    if (!q.place) return { error: "place_or_coordinates_required", status: 400 as const };
+    try { const p = await geocode(q.place); return p ? { lat: p.lat, lng: p.lng, timeZone: p.timeZone, name: p.name } : { error: "place_not_found", status: 404 as const }; }
+    catch { return { error: "geocoding_unavailable", status: 502 as const }; }
+  }
+
+  app.get("/v1/hijri", (c) => {
+    const dir = c.req.query("dir") === "h2g" ? "h2g" : "g2h";
+    const date = c.req.query("date");
+    const r = convertDate(dir, date, c.req.query("lang") ?? "en");
+    if ("error" in r) return c.json(r, 400);
+    // keep the original shape for existing clients (year/month/day/monthName) and add the new fields
+    return c.json({ ...r.hijri, ...r });
+  });
+  app.get("/v1/geocode", async (c) => {
+    const q = z.object({ q: z.string().trim().min(2).max(120) }).safeParse(c.req.query());
     if (!q.success) return c.json({ error: "invalid_request" }, 400);
+    const loc = await locate({ place: q.data.q });
+    return "error" in loc ? c.json({ error: loc.error }, loc.status) : c.json({ name: loc.name, lat: loc.lat, lng: loc.lng, timeZone: loc.timeZone });
+  });
+  app.get("/v1/prayer", async (c) => {
+    const q = z.object({ ...LocQ, method: z.enum(METHOD_NAMES as [string, ...string[]]).optional(), hanafi: z.enum(["true", "false"]).optional(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).safeParse(c.req.query());
+    if (!q.success) return c.json({ error: "invalid_request" }, 400);
+    const loc = await locate(q.data);
+    if ("error" in loc) return c.json({ error: loc.error }, loc.status);
     try {
-      return c.json({ ...prayerTimes({ lat: q.data.lat, lng: q.data.lng, timeZone: q.data.tz, hanafiAsr: q.data.hanafi, date: q.data.date ? new Date(q.data.date) : undefined }), qiblaDegrees: qiblaDirection(q.data.lat, q.data.lng) });
+      const t = prayerTimes({ lat: loc.lat, lng: loc.lng, timeZone: loc.timeZone, method: q.data.method as MethodName | undefined, hanafiAsr: q.data.hanafi ? q.data.hanafi === "true" : undefined, date: q.data.date });
+      const h = convertDate("g2h", q.data.date, "en");
+      return c.json({ ...t, place: loc.name, lat: loc.lat, lng: loc.lng, qiblaDegrees: qiblaDirection(loc.lat, loc.lng), hijri: "error" in h ? null : h.formatted });
     } catch { return c.json({ error: "invalid_timezone" }, 400); }
   });
+  app.get("/v1/ramadan", async (c) => {
+    const q = z.object({ ...LocQ, year: z.coerce.number().int().min(1300).max(1600), method: z.enum(METHOD_NAMES as [string, ...string[]]).optional(), hanafi: z.enum(["true", "false"]).optional(), lang: z.string().max(5).optional() }).safeParse(c.req.query());
+    if (!q.success) return c.json({ error: "invalid_request" }, 400);
+    const loc = await locate(q.data);
+    if ("error" in loc) return c.json({ error: loc.error }, loc.status);
+    const r = ramadanCalendar({ year: q.data.year, lat: loc.lat, lng: loc.lng, timeZone: loc.timeZone, method: q.data.method as MethodName | undefined, hanafiAsr: q.data.hanafi ? q.data.hanafi === "true" : undefined, locale: q.data.lang });
+    return "error" in r ? c.json(r, 400) : c.json({ place: loc.name, ...r });
+  });
+  app.get("/v1/prices", async (c) => {
+    try { c.header("Cache-Control", "public, max-age=600"); return c.json(await getMetalPrices(c.req.query("currency") ?? "USD")); }
+    catch (e) { return c.json({ error: /unsupported|3-letter/.test((e as Error).message) ? "unsupported_currency" : "prices_unavailable" }, /unsupported|3-letter/.test((e as Error).message) ? 400 : 502); }
+  });
+  const money = z.number().min(0).max(1e13).optional();
   app.post("/v1/zakat", async (c) => {
-    const b = z.object({ cash: z.number().default(0), goldGrams: z.number().default(0), silverGrams: z.number().default(0), investments: z.number().default(0), businessAssets: z.number().default(0), receivables: z.number().default(0), debts: z.number().default(0), goldPricePerGram: z.number().positive(), silverPricePerGram: z.number().positive(), nisabBasis: z.enum(["silver", "gold"]).default("silver") }).safeParse(await c.req.json().catch(() => null));
-    return b.success ? c.json(calculateZakat(b.data)) : c.json({ error: "invalid_request" }, 400);
+    const b = z.object({
+      currency: z.string().regex(/^[A-Za-z]{3}$/).default("USD"), madhhab: z.enum(["hanafi", "shafii", "maliki", "hanbali", "jafari", "none"]).optional(), nisabBasis: z.enum(["silver", "gold"]).optional(), includeJewelry: z.boolean().optional(), hawlCompleted: z.boolean().optional(),
+      cash: money, bankDeposits: money, receivables: money, investments: money, tradeGoods: money, businessAssets: money, investmentProperties: money, otherIncome: money,
+      goldGrams: money, silverGrams: money, jewelryGoldGrams: money, jewelrySilverGrams: money, irrigatedCrops: money, rainFedCrops: money, miningOrTreasure: money, debts: money, duesPayable: money, necessaryExpenses: money,
+      goldPricePerGram: z.number().positive().optional(), silverPricePerGram: z.number().positive().optional(),
+    }).safeParse(await c.req.json().catch(() => null));
+    if (!b.success) return c.json({ error: "invalid_request", issues: b.error.issues.slice(0, 3).map((i) => i.path.join(".")) }, 400);
+    let { goldPricePerGram: g, silverPricePerGram: sv } = b.data; let pricesUsed: unknown;
+    if (g == null || sv == null) {
+      try { const p = await getMetalPrices(b.data.currency); g ??= p.goldPerGram; sv ??= p.silverPerGram; pricesUsed = { goldPerGram: g, silverPerGram: sv, fetchedAt: p.fetchedAt }; }
+      catch { return c.json({ error: "prices_unavailable", message: "Enter today's gold and silver price per gram." }, 502); }
+    }
+    return c.json({ ...calculateZakat({ ...b.data, goldPricePerGram: g!, silverPricePerGram: sv! }), pricesUsed });
   });
   app.post("/v1/faraid", async (c) => {
     const b = z.object({ estate: z.number().positive(), husband: z.boolean().optional(), wives: z.number().int().min(0).max(4).optional(), father: z.boolean().optional(), mother: z.boolean().optional(), sons: z.number().int().min(0).max(50).optional(), daughters: z.number().int().min(0).max(50).optional() }).safeParse(await c.req.json().catch(() => null));
@@ -104,6 +157,29 @@ export function createApp(deps: Deps) {
     return p ? c.json({ day, ...p }) : c.json({ error: "unavailable" }, 503);
   });
 
+  // ---- Quran audio ----
+  app.get("/v1/reciters", (c) => {
+    c.header("Cache-Control", "public, max-age=86400");
+    return c.json({ default: DEFAULT_RECITER, surah: PICKER_RECITERS.map((r) => ({ id: r.id, name: r.name, ar: r.ar })), ayahIds: AYAH_RECITERS.map((r) => r.id) });
+  });
+  app.get("/v1/audio/surah/:n", (c) => {
+    const n = Number(c.req.param("n"));
+    if (!isSurah(n)) return c.json({ error: "invalid_surah" }, 400);
+    const r = getSurahReciter(c.req.query("reciter")); const ar = ayahReciterFor(r.id);
+    c.header("Cache-Control", "public, max-age=3600");
+    return c.json({
+      surah: n, name: SURAH_NAMES[n - 1], reciter: { id: r.id, name: r.name }, url: surahAudioUrl(r.id, n),
+      verseReciter: { id: ar.id, name: ar.name, fallback: ar.id !== r.id },
+      ayahs: Array.from({ length: AYAH_COUNTS[n - 1]! }, (_, i) => ({ ayah: i + 1, url: ayahAudioUrl(r.id, n, i + 1) })),
+    });
+  });
+  app.get("/v1/audio/ayah/:s/:a", (c) => {
+    const s = Number(c.req.param("s")), a = Number(c.req.param("a"));
+    if (!isAyah(s, a)) return c.json({ error: "invalid_ayah" }, 400);
+    const ar = ayahReciterFor(c.req.query("reciter"));
+    return c.json({ surah: s, ayah: a, reciter: { id: ar.id, name: ar.name }, url: ayahAudioUrl(ar.id, s, a) });
+  });
+
   // ---- authenticated ----
   const authed = new Hono<Env>();
   authed.use("*", async (c, next) => {
@@ -120,7 +196,7 @@ export function createApp(deps: Deps) {
     return c.json({
       id: userId, name: u?.name ?? "", email: u?.email?.endsWith("@legacy.invalid") ? null : u?.email ?? null, image: u?.image ?? null,
       locale: p?.locale ?? "en", madhhab: p?.madhhab ?? "none", gender: p?.gender ?? null, address: p?.address ?? null,
-      latitude: p?.latitude ?? null, longitude: p?.longitude ?? null, calcMethod: p?.calcMethod ?? "MuslimWorldLeague", role: p?.role ?? "user",
+      latitude: p?.latitude ?? null, longitude: p?.longitude ?? null, placeName: p?.placeName ?? null, calcMethod: p?.calcMethod ?? "MuslimWorldLeague", reciter: p?.reciter ?? DEFAULT_RECITER, role: p?.role ?? "user",
     });
   });
   authed.put("/me", async (c) => {
@@ -129,7 +205,8 @@ export function createApp(deps: Deps) {
       madhhab: z.enum(["hanafi", "maliki", "shafii", "hanbali", "jafari", "none"]).optional(),
       gender: z.enum(["male", "female"]).nullable().optional(), address: z.string().max(200).nullable().optional(),
       latitude: z.number().min(-90).max(90).nullable().optional(), longitude: z.number().min(-180).max(180).nullable().optional(),
-      calcMethod: z.enum(["MuslimWorldLeague", "Egyptian", "Karachi", "UmmAlQura", "NorthAmerica"]).optional(),
+      calcMethod: z.enum(METHOD_NAMES as [string, ...string[]]).optional(),
+      reciter: z.string().refine((id) => PICKER_RECITERS.some((r) => r.id === id), "unknown reciter").optional(), placeName: z.string().max(160).nullable().optional(),
     }).safeParse(await c.req.json().catch(() => null));
     if (!b.success) return c.json({ error: "invalid_request" }, 400);
     const userId = c.get("userId");
@@ -147,7 +224,11 @@ export function createApp(deps: Deps) {
     const body = ChatBody.safeParse(await c.req.json().catch(() => null));
     if (!body.success || (!body.data.regenerate && !body.data.message?.trim()) || (body.data.regenerate && !body.data.chatId))
       return { error: c.json({ error: "invalid_request" }, 400) } as const;
-    const { madhhab, regenerate } = body.data;
+    const { regenerate } = body.data;
+    const [prof] = await db.select({ madhhab: profile.madhhab, reciter: profile.reciter }).from(profile).where(eq(profile.userId, userId));
+    // The saved profile is the default; an explicit value in the request still wins.
+    const madhhab = body.data.madhhab ?? prof?.madhhab ?? "none";
+    const reciter = prof?.reciter ?? DEFAULT_RECITER;
 
     let chatId: string | undefined = body.data.chatId ?? undefined;
     if (chatId) {
@@ -175,27 +256,39 @@ export function createApp(deps: Deps) {
     const prevUser = [...history].reverse().find((m) => m.role === "user");
     const locale = body.data.locale && body.data.locale !== "auto" ? body.data.locale : detectLocale(text, prevUser ? detectLocale(prevUser.content) : "en");
     if (!regenerate) await db.insert(message).values({ chatId, role: "user", content: text });
-    return { chatId, text, locale, madhhab, history } as const;
+    return { chatId, text, locale, madhhab, reciter, history } as const;
   }
 
-  type Done = { answer: string; followups?: string[]; citations: { ref: string }[]; stats?: { model?: string; inputTokens?: number; outputTokens?: number; latencyMs?: number; firstTokenMs?: number; toolCalls?: number; retrieval?: string } };
+  type Done = { answer: string; followups?: string[]; audio?: unknown[]; citations: { ref: string }[]; stats?: { model?: string; inputTokens?: number; outputTokens?: number; latencyMs?: number; firstTokenMs?: number; toolCalls?: number; retrieval?: string } };
   async function saveAssistant(chatId: string, r: Done) {
     const st = r.stats ?? {};
     const [row] = await db.insert(message).values({
-      chatId, role: "assistant", content: r.answer, citations: r.citations.map((x) => x.ref), followups: r.followups ?? [],
+      chatId, role: "assistant", content: r.answer, citations: r.citations.map((x) => x.ref), followups: r.followups ?? [], audio: (r.audio ?? []) as any,
       model: st.model ?? null, inputTokens: st.inputTokens ?? null, outputTokens: st.outputTokens ?? null, latencyMs: st.latencyMs ?? null,
       firstTokenMs: st.firstTokenMs ?? null, toolCalls: st.toolCalls ?? null, retrieval: st.retrieval ?? null,
     }).returning({ id: message.id });
     return row!.id;
   }
 
+  // ---- voice questions: speech -> text (audio is sent to Google for transcription and never stored) ----
+  authed.post("/transcribe", bodyLimit({ maxSize: MAX_AUDIO_BYTES, onError: (c) => c.json({ error: "audio_too_large" }, 413) }), async (c) => {
+    if (!voiceLimit(c.get("userId"))) return c.json({ error: "rate_limited" }, 429);
+    const type = (c.req.header("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+    if (!/^(audio\/(webm|ogg|mp4|mpeg|mp3|wav|x-wav|aac|x-m4a|flac)|video\/(webm|mp4))$/.test(type)) return c.json({ error: "unsupported_audio_type" }, 415);
+    const lang = Locale.safeParse(c.req.query("lang"));
+    const data = new Uint8Array(await c.req.arrayBuffer());
+    if (data.byteLength < 800) return c.json({ text: "" }); // too short to contain speech
+    try { return c.json({ text: await transcribe(data, type.replace(/^video\//, "audio/"), lang.success ? lang.data : undefined) }); }
+    catch (e) { console.error("transcribe error", (e as Error).message); return c.json({ error: "transcription_unavailable" }, 502); }
+  });
+
   authed.post("/chat", async (c) => {
     const p = await prepareChat(c);
     if ("error" in p) return p.error;
     try {
-      const r = await agent({ db, message: p.text, locale: p.locale, madhhab: p.madhhab, history: p.history });
+      const r = await agent({ db, message: p.text, locale: p.locale, madhhab: p.madhhab, reciter: p.reciter, history: p.history });
       const messageId = await saveAssistant(p.chatId, r);
-      return c.json({ chatId: p.chatId, messageId, answer: r.answer, followups: r.followups ?? [], citations: r.citations, locale: p.locale });
+      return c.json({ chatId: p.chatId, messageId, answer: r.answer, followups: r.followups ?? [], citations: r.citations, audio: r.audio ?? [], locale: p.locale });
     } catch (e) {
       console.error("agent error", (e as Error).message);
       return c.json({ error: "assistant_unavailable" }, 502);
@@ -212,12 +305,12 @@ export function createApp(deps: Deps) {
       const send = (event: string, data: unknown) => stream.writeSSE({ event, data: JSON.stringify(data) });
       try {
         await send("meta", { chatId: p.chatId, locale: p.locale });
-        for await (const ev of agentStream({ db, message: p.text, locale: p.locale, madhhab: p.madhhab, history: p.history })) {
+        for await (const ev of agentStream({ db, message: p.text, locale: p.locale, madhhab: p.madhhab, reciter: p.reciter, history: p.history })) {
           if (stream.aborted) return;
           if (ev.type !== "done") { await send(ev.type, ev); continue; }
           if (!ev.answer.trim()) { await send("error", { error: "empty_answer" }); return; }
           const messageId = await saveAssistant(p.chatId, ev);
-          await send("done", { messageId, answer: ev.answer, followups: ev.followups ?? [], citations: ev.citations });
+          await send("done", { messageId, answer: ev.answer, followups: ev.followups ?? [], citations: ev.citations, audio: ev.audio ?? [] });
         }
       } catch (e) {
         console.error("agent stream error", (e as Error).message);
@@ -239,7 +332,7 @@ export function createApp(deps: Deps) {
     const refs = [...new Set(msgs.flatMap((m) => m.citations))];
     const byRef = new Map((await getPassages(db, refs, lang)).map((p) => [p.ref, p]));
     return c.json({ chat: own, messages: msgs.map((m) => ({
-      id: m.id, role: m.role, content: m.content, citations: m.citations, followups: m.followups, createdAt: m.createdAt, rating: rating.get(m.id) ?? 0,
+      id: m.id, role: m.role, content: m.content, citations: m.citations, followups: m.followups, audio: m.audio, createdAt: m.createdAt, rating: rating.get(m.id) ?? 0,
       sources: m.citations.map((r) => byRef.get(r)).filter(Boolean),
     })) });
   });
