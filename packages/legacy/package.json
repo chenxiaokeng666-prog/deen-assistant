@@ -1,0 +1,20 @@
+{
+  "name": "@deen/legacy",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit",
+    "inspect": "tsx src/inspect.ts",
+    "run-import": "tsx src/import.ts"
+  },
+  "dependencies": {
+    "@deen/db": "workspace:*",
+    "mysql2": "^3.11.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  }
+}

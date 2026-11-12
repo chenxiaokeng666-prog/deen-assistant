@@ -1,0 +1,62 @@
+"use client";
+import { useEffect, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RequireAuth } from "@/components/require-auth";
+import { api } from "@/lib/api";
+import { useI18n, type Locale } from "@/lib/i18n";
+
+interface Me { name: string; email: string | null; image: string | null; locale: Locale; madhhab: string; gender: string | null; address: string | null }
+const sel = "flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+function Inner() {
+  const { setLocale } = useI18n();
+  const [me, setMe] = useState<Me | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api<Me>("/v1/me").then(setMe).catch(() => toast.error("Could not load your profile")); }, []);
+  if (!me) return <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
+  const set = <K extends keyof Me>(k: K, v: Me[K]) => setMe({ ...me, [k]: v });
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true);
+    try {
+      await api("/v1/me", { method: "PUT", json: { name: me!.name, locale: me!.locale, madhhab: me!.madhhab, gender: me!.gender || null, address: me!.address || null } });
+      setLocale(me!.locale); toast.success("Profile updated");
+    } catch { toast.error("Could not save your profile"); } finally { setBusy(false); }
+  }
+  const initials = me.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+  return (
+    <div className="container max-w-2xl mx-auto p-4 py-8">
+      <Card>
+        <CardHeader className="items-center text-center">
+          <Avatar className="h-20 w-20"><AvatarImage src={me.image ?? undefined} alt="" /><AvatarFallback className="text-xl">{initials}</AvatarFallback></Avatar>
+          <CardTitle className="text-2xl">{me.name}</CardTitle>
+          {me.email && <CardDescription>{me.email}</CardDescription>}
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={save} className="space-y-4">
+            <div className="space-y-2"><Label htmlFor="name">Name</Label><Input id="name" required value={me.name} onChange={(e) => set("name", e.target.value)} className="h-11" /></div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2"><Label htmlFor="gender">Gender</Label>
+                <select id="gender" className={sel} value={me.gender ?? ""} onChange={(e) => set("gender", e.target.value || null)}><option value="">Prefer not to say</option><option value="male">Male</option><option value="female">Female</option></select></div>
+              <div className="space-y-2"><Label htmlFor="locale">Language</Label>
+                <select id="locale" className={sel} value={me.locale} onChange={(e) => set("locale", e.target.value as Locale)}><option value="en">English</option><option value="bn">বাংলা (Bangla)</option><option value="ar">العربية (Arabic)</option></select></div>
+            </div>
+            <div className="space-y-2"><Label htmlFor="madhhab">Madhhab</Label>
+              <select id="madhhab" className={sel} value={me.madhhab} onChange={(e) => set("madhhab", e.target.value)}>
+                <option value="none">Prefer not to say</option><option value="hanafi">Hanafi</option><option value="shafii">Shafi&apos;i</option><option value="maliki">Maliki</option><option value="hanbali">Hanbali</option><option value="jafari">Ja&apos;fari</option>
+              </select></div>
+            <div className="space-y-2"><Label htmlFor="address">Address</Label><Input id="address" value={me.address ?? ""} onChange={(e) => set("address", e.target.value)} className="h-11" maxLength={200} /></div>
+            <Button type="submit" className="w-full h-11" disabled={busy}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save changes</Button>
+          </form>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+export default function Profile() { return <RequireAuth><Inner /></RequireAuth>; }

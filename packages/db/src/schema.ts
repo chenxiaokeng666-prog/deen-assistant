@@ -1,0 +1,145 @@
+import { sql } from "drizzle-orm";
+import { boolean, index, integer, jsonb, pgTable, primaryKey, real, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+
+// ---- Auth (Better Auth core tables) ----
+export const user = pgTable("user", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  image: text("image"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+export const session = pgTable("session", {
+  id: text("id").primaryKey(),
+  expiresAt: timestamp("expires_at").notNull(),
+  token: text("token").notNull().unique(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+});
+export const account = pgTable("account", {
+  id: text("id").primaryKey(),
+  accountId: text("account_id").notNull(),
+  providerId: text("provider_id").notNull(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  accessToken: text("access_token"),
+  refreshToken: text("refresh_token"),
+  idToken: text("id_token"),
+  accessTokenExpiresAt: timestamp("access_token_expires_at"),
+  refreshTokenExpiresAt: timestamp("refresh_token_expires_at"),
+  scope: text("scope"),
+  password: text("password"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+export const verification = pgTable("verification", {
+  id: text("id").primaryKey(),
+  identifier: text("identifier").notNull(),
+  value: text("value").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// ---- Profile / preferences ----
+export const profile = pgTable("profile", {
+  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  locale: text("locale").notNull().default("en"),
+  madhhab: text("madhhab").notNull().default("none"),
+  latitude: real("latitude"),
+  longitude: real("longitude"),
+  calcMethod: text("calc_method").notNull().default("MuslimWorldLeague"),
+  // Carried over from the legacy (Laravel) system
+  role: text("role").notNull().default("user"), // user | admin | super-admin
+  isActive: boolean("is_active").notNull().default(true),
+  gender: text("gender"),
+  address: text("address"),
+  phone: text("phone"),
+  legacyId: integer("legacy_id").unique(),
+});
+
+/** Raw Agent Zero chat dumps, linked to a user via Laravel's context_<id> cache key. Kept verbatim for fidelity. */
+export const legacyAgentChat = pgTable("legacy_agent_chat", {
+  id: text("id").primaryKey(), // Agent Zero context uuid
+  userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+  data: jsonb("data").notNull(),
+  importedAt: timestamp("imported_at").notNull().defaultNow(),
+});
+
+// ---- Corpus (verbatim scripture, with provenance) ----
+export const source = pgTable("source", {
+  id: text("id").primaryKey(), // e.g. "quran-uthmani", "bn.bengali", "hadith-bukhari"
+  kind: text("kind").notNull(), // quran | translation | tafsir | hadith
+  language: text("language").notNull(),
+  title: text("title").notNull(),
+  provenance: text("provenance").notNull(), // origin URL / license note
+  importedAt: timestamp("imported_at").notNull().defaultNow(),
+});
+
+export const passage = pgTable(
+  "passage",
+  {
+    id: serial("id").primaryKey(),
+    sourceId: text("source_id").notNull().references(() => source.id, { onDelete: "cascade" }),
+    ref: text("ref").notNull(), // "quran:2:255" | "hadith:bukhari:1"
+    surah: integer("surah"),
+    ayah: integer("ayah"),
+    collection: text("collection"),
+    number: text("number"),
+    grade: text("grade"),
+    text: text("text").notNull(),
+    embedding: real("embedding").array(),
+  },
+  (t) => [
+    uniqueIndex("passage_source_ref").on(t.sourceId, t.ref),
+    index("passage_ref_idx").on(t.ref),
+    index("passage_fts_idx").using("gin", sql`to_tsvector('simple', ${t.text})`),
+    index("passage_trgm_idx").using("gin", sql`${t.text} gin_trgm_ops`),
+  ],
+);
+
+// ---- Chat ----
+export const chat = pgTable("chat", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  title: text("title").notNull().default("New chat"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+export const message = pgTable("message", {
+  id: serial("id").primaryKey(),
+  chatId: text("chat_id").notNull().references(() => chat.id, { onDelete: "cascade" }),
+  role: text("role").notNull(),
+  content: text("content").notNull(),
+  citations: jsonb("citations").$type<string[]>().notNull().default([]),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+// ---- Personal features ----
+export const bookmark = pgTable("bookmark", {
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  ref: text("ref").notNull(),
+  note: text("note"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.ref] })]);
+
+export const hifzCard = pgTable("hifz_card", {
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  surah: integer("surah").notNull(),
+  ayah: integer("ayah").notNull(),
+  ease: real("ease").notNull().default(2.5),
+  intervalDays: integer("interval_days").notNull().default(0),
+  repetitions: integer("repetitions").notNull().default(0),
+  dueAt: timestamp("due_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.surah, t.ayah] })]);
+
+export const dhikrLog = pgTable("dhikr_log", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  day: text("day").notNull(), // YYYY-MM-DD
+  item: text("item").notNull(),
+  count: integer("count").notNull().default(0),
+}, (t) => [uniqueIndex("dhikr_unique").on(t.userId, t.day, t.item)]);

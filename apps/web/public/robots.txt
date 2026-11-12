@@ -1,0 +1,9 @@
+# *
+User-agent: *
+Allow: /
+
+# Host
+Host: https://deenassistant.com
+
+# Sitemaps
+Sitemap: https://deenassistant.com/sitemap.xml

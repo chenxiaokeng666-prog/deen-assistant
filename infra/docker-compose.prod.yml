@@ -1,0 +1,22 @@
+# Production sketch (not yet deployed). Uses host networking so the API reaches the host's
+# localhost-only Postgres. Secrets come from ../.env (never baked into images).
+services:
+  api:
+    build: { context: .., dockerfile: infra/Dockerfile.api }
+    network_mode: host
+    env_file: ../.env
+    environment: { PORT: "4000" }
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  web:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.web
+      args: { NEXT_PUBLIC_API_URL: "https://api.v2.example.com" }
+    network_mode: host
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

@@ -1,0 +1,22 @@
+{
+  "name": "@deen/corpus",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p .",
+    "typecheck": "tsc -p . --noEmit",
+    "ingest": "tsx src/ingest.ts",
+    "embed": "tsx src/embed.ts"
+  },
+  "dependencies": {
+    "@deen/shared": "workspace:*",
+    "@deen/db": "workspace:*"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0",
+    "@types/node": "^22.0.0"
+  }
+}
