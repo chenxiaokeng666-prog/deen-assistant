@@ -86,7 +86,7 @@ export default function SurahView({ num, initial }: { num: number; initial: Ayah
       ))}
 
       {pb.current != null && audio && (
-        <div role="region" aria-label="Verse player" className="fixed bottom-14 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-1 rounded-full border bg-background/95 px-3 py-2 shadow-lg backdrop-blur">
+        <div role="region" aria-label="Verse player" className="fixed bottom-20 md:bottom-6 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-1 rounded-full border bg-background/95 px-3 py-2 shadow-lg backdrop-blur">
           <span className="min-w-0 flex-1 truncate text-sm"><b>{num}:{pb.current}</b> <span className="text-muted-foreground">· {audio.verseReciter.name}</span></span>
           <Button variant="ghost" size="icon" className="h-8 w-8" onClick={pb.prev} aria-label="Previous verse"><SkipBack className="h-4 w-4" /></Button>
           <Button size="icon" className="h-8 w-8 rounded-full" onClick={pb.toggle} aria-label={pb.playing ? "Pause" : "Play"}>{pb.playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}</Button>

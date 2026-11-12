@@ -3,18 +3,28 @@ import React, { useEffect } from "react";
 import Link from "next/link";
 import { trackOnce, track } from "@/lib/track";
 import { MainNav } from "@/components/main-nav";
+import { BottomNav } from "@/components/bottom-nav";
+import { useI18n } from "@/lib/i18n";
 import { SiteBanner } from "@/components/site-banner";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => { trackOnce("visit"); const on = () => track("install"); window.addEventListener("appinstalled", on); return () => window.removeEventListener("appinstalled", on); }, []);
+  const { t } = useI18n();
   return (
     <div className="flex flex-col min-h-screen">
       <MainNav />
       <SiteBanner />
-      <main className="flex-1 bg-muted/50 overflow-hidden pb-12">{children}</main>
-      <footer className="fixed bottom-0 left-0 right-0 z-50 w-full h-12 bg-slate-200 dark:bg-slate-800 flex items-center justify-center">
-        <p className="text-sm text-center">Deen Assistant &copy; {new Date().getFullYear()} · <Link href="/questions" className="hover:underline">Questions</Link> · <Link href="/methodology" className="hover:underline">Methodology</Link> · <Link href="/privacy" className="hover:underline">Privacy</Link></p>
+      <main className="flex-1 bg-muted/40 pb-16 md:pb-0">{children}</main>
+      <footer className="hidden md:block border-t bg-background">
+        <div className="container flex flex-wrap items-center justify-between gap-3 px-4 py-5 text-sm text-muted-foreground">
+          <p>Deen Assistant &copy; {new Date().getFullYear()} · {t("navFooterTag")}</p>
+          <nav className="flex flex-wrap gap-x-5 gap-y-1">
+            <Link href="/questions" className="hover:text-foreground">{t("navQuestions")}</Link><Link href="/methodology" className="hover:text-foreground">{t("navMethodology")}</Link>
+            <Link href="/about" className="hover:text-foreground">{t("navAbout")}</Link><Link href="/contact" className="hover:text-foreground">{t("navContact")}</Link><Link href="/privacy" className="hover:text-foreground">{t("navPrivacy")}</Link>
+          </nav>
+        </div>
       </footer>
+      <BottomNav />
     </div>
   );
 }

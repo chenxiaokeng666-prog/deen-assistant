@@ -141,6 +141,12 @@ Current super-admin: `mrj.cse15@gmail.com`.
 - **Security:** no code-execution tool; CSP and security headers in `apps/web/next.config.mjs`; per-IP limits on auth and anonymous traffic,
   per-user daily limit on questions and hourly limit on voice. Better Auth reads the client IP from `x-forwarded-for` (set by nginx).
 
+## Design and navigation
+- Calm green palette defined as CSS variables in `apps/web/app/globals.css` (light and dark); rounded cards and buttons in `components/ui`.
+- Navigation is the same for everyone: Chat, Quran, Tools, Hifz. Desktop uses the top bar (`components/main-nav.tsx`); phones use a bottom tab bar with a "More" sheet (`components/bottom-nav.tsx`). Items and labels live in `components/nav-items.ts` and `lib/i18n.tsx` (English, Bengali, Arabic). Profile, Admin, Saved, About and the rest are in the account menu (desktop) or "More" (phone).
+- Visitors who are not signed in see extra sections below the chat (`components/landing.tsx`); they are hidden after sign-in.
+- The footer is a normal page footer on desktop and is replaced by the tab bar on phones.
+
 ## Growth features (how they work)
 - **Free trial:** `POST /v1/try/chat/stream`, no account, nothing stored. Settings `anon_daily_limit` (per visitor IP per day) and `anon_global_daily_limit`.
 - **Saved answers (cache):** a repeated first question in the same language and madhhab is answered instantly from `answer_cache`. Never used for follow-ups, regenerate, or any answer that used a live tool (audio, dates, prayer times, prices, zakat, faraid). A thumbs-down deletes the cached answer; admins can remove entries under Settings. Turn off with setting `answer_cache_enabled`.

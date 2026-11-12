@@ -5,6 +5,7 @@ import { Plus, Search, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n";
 import type { ChatRow } from "@/lib/chat-types";
 
 export function groupChats(chats: ChatRow[], now = new Date()) {
@@ -20,16 +21,23 @@ export function groupChats(chats: ChatRow[], now = new Date()) {
 
 export interface SidebarProps { chats: ChatRow[]; activeId: string | null; loggedIn: boolean; loading: boolean; onSelect: (id: string) => void; onNew: () => void; onDelete: (c: ChatRow) => void }
 
+const SB = {
+  en: { newChat: "New chat", prompt: "Sign in to save your conversations and come back to them.", signIn: "Sign in" },
+  bn: { newChat: "নতুন চ্যাট", prompt: "আলাপ সংরক্ষণ করতে ও পরে ফিরে আসতে সাইন ইন করুন।", signIn: "সাইন ইন" },
+  ar: { newChat: "محادثة جديدة", prompt: "سجّل الدخول لحفظ محادثاتك والعودة إليها.", signIn: "تسجيل الدخول" },
+} as const;
+
 export function Sidebar({ chats, activeId, loggedIn, loading, onSelect, onNew, onDelete }: SidebarProps) {
   const [q, setQ] = useState("");
+  const { locale } = useI18n(); const L = SB[locale];
   const groups = useMemo(() => groupChats(chats.filter((c) => !q || c.title.toLowerCase().includes(q.toLowerCase()))), [chats, q]);
   return (
     <div className="flex h-full flex-col gap-3 p-3">
-      <Button onClick={onNew} className="w-full justify-start gap-2"><Plus className="h-4 w-4" />New chat</Button>
+      <Button onClick={onNew} className="w-full justify-start gap-2"><Plus className="h-4 w-4" />{L.newChat}</Button>
       {!loggedIn ? (
         <div className="rounded-lg border bg-background/60 p-3 text-sm text-muted-foreground space-y-2">
-          <p>Sign in to save your conversations and come back to them.</p>
-          <Link href="/auth/login" className="text-primary font-medium hover:underline">Sign in</Link>
+          <p>{L.prompt}</p>
+          <Link href="/auth/login" className="text-primary font-medium hover:underline">{L.signIn}</Link>
         </div>
       ) : (
         <>

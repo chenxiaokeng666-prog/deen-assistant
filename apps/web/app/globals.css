@@ -4,71 +4,72 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    /* Calm green palette: soft green-tinted neutrals, a deeper emerald primary, generous radius */
+    --background: 140 30% 98%;
+    --foreground: 155 35% 9%;
 
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card-foreground: 155 35% 9%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
+    --popover-foreground: 155 35% 9%;
 
-    --primary: 142 76% 36%;
-    --primary-foreground: 355.7 100% 97.3%;
+    --primary: 150 70% 28%;
+    --primary-foreground: 0 0% 100%;
 
-    --secondary: 142 76% 96%;
-    --secondary-foreground: 142 76% 36%;
+    --secondary: 140 40% 94%;
+    --secondary-foreground: 150 70% 22%;
 
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
+    --muted: 140 22% 94%;
+    --muted-foreground: 150 12% 36%;
 
-    --accent: 142 76% 96%;
-    --accent-foreground: 142 76% 36%;
+    --accent: 140 45% 92%;
+    --accent-foreground: 150 70% 22%;
 
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive: 0 72% 48%;
+    --destructive-foreground: 0 0% 100%;
 
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 142 76% 36%;
+    --border: 140 20% 87%;
+    --input: 140 20% 84%;
+    --ring: 150 70% 32%;
 
-    --radius: 0.5rem;
+    --radius: 0.75rem;
 
     /* Markdown code block syntax highlighting colors */
-    --code-bg: 220 14% 96%;
-    --code-text: 222.2 84% 4.9%;
-    --code-block-bg: 220 14% 95%;
-    --code-border: 220 14% 90%;
+    --code-bg: 140 16% 94%;
+    --code-text: 155 35% 9%;
+    --code-block-bg: 140 16% 93%;
+    --code-border: 140 16% 86%;
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
-    --foreground: 210 40% 98%;
+    --background: 160 28% 6%;
+    --foreground: 140 25% 94%;
 
-    --card: 222.2 84% 4.9%;
-    --card-foreground: 210 40% 98%;
+    --card: 160 24% 9%;
+    --card-foreground: 140 25% 94%;
 
-    --popover: 222.2 84% 4.9%;
-    --popover-foreground: 210 40% 98%;
+    --popover: 160 24% 9%;
+    --popover-foreground: 140 25% 94%;
 
-    --primary: 142 76% 36%;
-    --primary-foreground: 222.2 47.4% 11.2%;
+    --primary: 145 62% 46%;
+    --primary-foreground: 160 40% 6%;
 
-    --secondary: 217.2 32.6% 17.5%;
-    --secondary-foreground: 210 40% 98%;
+    --secondary: 160 20% 15%;
+    --secondary-foreground: 140 25% 92%;
 
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
+    --muted: 160 18% 13%;
+    --muted-foreground: 145 10% 66%;
 
-    --accent: 217.2 32.6% 17.5%;
-    --accent-foreground: 210 40% 98%;
+    --accent: 160 22% 16%;
+    --accent-foreground: 140 25% 94%;
 
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive: 0 62% 42%;
+    --destructive-foreground: 0 0% 100%;
 
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 142 76% 36%;
+    --border: 160 16% 18%;
+    --input: 160 16% 20%;
+    --ring: 145 62% 46%;
 
     /* Markdown code block syntax highlighting colors for dark mode */
     --code-bg: 217 33% 19%;

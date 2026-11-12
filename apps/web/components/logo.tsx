@@ -22,7 +22,7 @@ export default function Logo({ className }: { className?: string }) {
   return (
     <div className={cn("flex items-center gap-2", className)}>
       <LogoMark className="h-8 w-8" />
-      <span className="text-xl font-bold tracking-tight">Deen <span className="text-primary">Assistant</span></span>
+      <span className="whitespace-nowrap text-lg sm:text-xl font-bold tracking-tight">Deen <span className="text-primary">Assistant</span></span>
     </div>
   );
 }

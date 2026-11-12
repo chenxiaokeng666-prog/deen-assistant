@@ -184,10 +184,10 @@ export default function ChatShell() {
   );
   const sidebar = <Sidebar chats={chats} activeId={activeId} loggedIn={!!user} loading={chatsLoading} onSelect={(id) => void openChat(id)} onNew={newChat} onDelete={setDeleteTarget} />;
 
-  if (isPending) return <div className="flex h-[calc(100dvh-6.5rem)] items-center justify-center"><div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" /></div>;
+  if (isPending) return <div className="flex h-[calc(100dvh-7.5rem)] md:h-[calc(100dvh-3.5rem)] items-center justify-center"><div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" /></div>;
 
   return (
-    <div className="flex h-[calc(100dvh-6.5rem)] w-full overflow-hidden bg-background">
+    <div className="flex h-[calc(100dvh-7.5rem)] md:h-[calc(100dvh-3.5rem)] w-full overflow-hidden bg-background">
       <aside className="hidden md:block w-72 shrink-0 border-r bg-muted/30" aria-label="Chat history">{sidebar}</aside>
 
       <section className="relative flex min-w-0 flex-1 flex-col">

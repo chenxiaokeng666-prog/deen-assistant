@@ -5,9 +5,12 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n";
 import type { ChatLang } from "@/lib/chat-types";
 import type { VoiceState } from "@/hooks/use-voice-input";
 
+const PLACEHOLDER = { en: "Ask anything about Islam...", bn: "ইসলাম সম্পর্কে যেকোনো প্রশ্ন করুন...", ar: "اسأل أي شيء عن الإسلام..." } as const;
+const ANSWER = { en: "Answer", bn: "উত্তর", ar: "الإجابة" } as const;
 export const LANG_LABEL: Record<ChatLang, string> = { auto: "Auto", en: "English", bn: "বাংলা", ar: "العربية" };
 
 export interface ComposerProps {
@@ -17,6 +20,7 @@ export interface ComposerProps {
 }
 
 export function Composer({ value, onChange, onSubmit, onStop, voice, busy, lang, onLang, autoFocus, className }: ComposerProps) {
+  const { locale } = useI18n();
   const listening = voice.state === "recording", transcribing = voice.state === "transcribing";
   const mmss = `${Math.floor(voice.seconds / 60)}:${String(voice.seconds % 60).padStart(2, "0")}`;
   const ta = useRef<HTMLTextAreaElement>(null);
@@ -28,7 +32,7 @@ export function Composer({ value, onChange, onSubmit, onStop, voice, busy, lang,
     <form onSubmit={(e) => { e.preventDefault(); onSubmit(); }} className={cn("w-full", className)}>
       <div className="group relative rounded-3xl border bg-background/95 shadow-lg transition-shadow hover:shadow-xl focus-within:ring-2 focus-within:ring-primary/30 focus-within:border-primary/50">
         <Textarea
-          ref={ta} value={value} rows={1} maxLength={4000} aria-label="Your question" placeholder="Ask anything about Islam..." disabled={listening || transcribing}
+          ref={ta} value={value} rows={1} maxLength={4000} aria-label="Your question" placeholder={PLACEHOLDER[locale]} disabled={listening || transcribing}
           onChange={(e) => onChange(e.target.value)}
           // Enter sends; Shift+Enter adds a line. Never send while an IME (Bengali/Arabic keyboards) is composing a word.
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!busy) onSubmit(); } }}
@@ -45,7 +49,7 @@ export function Composer({ value, onChange, onSubmit, onStop, voice, busy, lang,
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button type="button" variant="ghost" size="sm" className="h-8 gap-1.5 rounded-full text-xs text-muted-foreground" aria-label={`Answer language: ${LANG_LABEL[lang]}`}>
-                <Globe className="h-3.5 w-3.5" />Answer: {LANG_LABEL[lang]}
+                <Globe className="h-3.5 w-3.5" />{ANSWER[locale]}: {LANG_LABEL[lang]}
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">

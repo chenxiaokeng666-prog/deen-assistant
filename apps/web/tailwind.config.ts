@@ -9,6 +9,7 @@ const config: Config = {
 		"*.{js,ts,jsx,tsx,mdx}"
 	],
 	theme: {
+		container: { center: true, padding: { DEFAULT: "1rem", md: "1.5rem" } },
 		extend: {
 			fontFamily: {
 				sans: ['var(--font-inter)', 'var(--font-bengali)', 'var(--font-arabic-ui)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
