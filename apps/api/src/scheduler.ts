@@ -1,5 +1,5 @@
 import { and, eq, pushSubscription, sentLog, sql, type Db } from "@deen/db";
-import { prayerTimes, type MethodName } from "@deen/ai";
+import { prayerTimes, todayIso, APP_TZ, type MethodName } from "@deen/ai";
 import webpush from "web-push";
 import { dailyHadith, unsubUrl } from "./growth.js";
 import { recordError } from "./errors.js";
@@ -63,8 +63,8 @@ export const isoWeek = (d: Date) => { const t = new Date(Date.UTC(d.getUTCFullYe
 
 /** Weekly email on Friday morning (Bangladesh time) to people who opted in. */
 export async function runDigestTick(db: Db, mailer: Mailer, now = new Date(), opts: { appUrl?: string } = {}) {
-  const dhaka = localClock(now, "Asia/Dhaka");
-  const friday = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Dhaka", weekday: "short" }).format(now) === "Fri";
+  const dhaka = localClock(now, APP_TZ);
+  const friday = new Intl.DateTimeFormat("en-US", { timeZone: APP_TZ, weekday: "short" }).format(now) === "Fri";
   if (!friday || dhaka.minutes < 9 * 60 || dhaka.minutes >= 12 * 60) return { sent: 0, skipped: "not the send window" };
   const week = isoWeek(now);
   const users = (await db.execute(sql`select u.id, u.name, u.email, p.locale, (select count(*) from hifz_card h where h.user_id = u.id and h.due_at <= now())::int as due
@@ -84,7 +84,7 @@ export async function runDigestTick(db: Db, mailer: Mailer, now = new Date(), op
 }
 async function pickAyahRef(db: Db, now: Date) {
   const pool = ((await db.execute(sql`select ref from passage where source_id = 'quran-en' and length(text) between 70 and 260 order by surah, ayah`)).rows as { ref: string }[]).map((r) => r.ref);
-  let h = 2166136261; for (const ch of now.toISOString().slice(0, 10)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  let h = 2166136261; for (const ch of todayIso(APP_TZ, now)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
   return pool[h % pool.length]!;
 }
 

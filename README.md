@@ -67,6 +67,7 @@ Development reads `.env`; production reads `.env.production` (mode 600, never co
 | `GEMINI_MODEL`, `GEMINI_THINKING`, `AGENT_RETRIEVAL` | optional | Model (default `gemini-3.8-flash`), thinking level (`low`), retrieval mode `auto`, `pre` or `tool` |
 | `GEMINI_TRANSCRIBE_MODEL` | optional | Voice model (default `gemini-3.5-flash`) |
 | `CHAT_DAILY_LIMIT`, `VOICE_HOURLY_LIMIT` | optional | Initial limits. After first use they are changed in the admin Settings tab and stored in the database |
+| `APP_TIMEZONE` | optional | What "today" means when the user's place is unknown (default `Asia/Dhaka`). Used for the Hijri date, ayah and hadith of the day, the assistant's date awareness and the Friday email |
 | `PORT` | optional | API port (4000) |
 
 ## Production

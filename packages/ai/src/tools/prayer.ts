@@ -1,5 +1,6 @@
 import { CalculationMethod, Coordinates, Madhab, PrayerTimes, Qibla } from "adhan";
 import tzlookup from "tz-lookup";
+import { todayIso } from "./clock.js";
 
 const METHODS = {
   MuslimWorldLeague: CalculationMethod.MuslimWorldLeague,
@@ -47,7 +48,8 @@ export function prayerTimes(opts: PrayerOptions) {
   const params = METHODS[method]();
   if (opts.hanafiAsr ?? usesHanafiAsr(opts.lat, opts.lng)) params.madhab = Madhab.Hanafi;
   const timeZone = opts.timeZone ?? timeZoneFor(opts.lat, opts.lng);
-  const t = new PrayerTimes(new Coordinates(opts.lat, opts.lng), toNoonUtc(opts.date), params);
+  // With no date given, "today" is the date at that place (UTC would give yesterday's times before 6 AM in Dhaka)
+  const t = new PrayerTimes(new Coordinates(opts.lat, opts.lng), toNoonUtc(opts.date ?? todayIso(timeZone)), params);
   const fmt = (d: Date) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone }).format(d);
   return { fajr: fmt(t.fajr), sunrise: fmt(t.sunrise), dhuhr: fmt(t.dhuhr), asr: fmt(t.asr), maghrib: fmt(t.maghrib), isha: fmt(t.isha), timeZone, method, hanafiAsr: params.madhab === Madhab.Hanafi };
 }

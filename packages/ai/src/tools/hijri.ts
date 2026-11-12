@@ -1,3 +1,4 @@
+import { todayIso } from "./clock.js";
 /**
  * Hijri dates via ICU's Umm al-Qura calendar (no network).
  * Numbers are always computed with Latin digits (`-nu-latn`): in bn/ar the default digits are Bengali/Arabic-Indic,
@@ -38,12 +39,12 @@ export type H2G = { direction: "h2g"; input: string; gregorian: string; weekday:
 export type DateConversion = G2H | H2G | { error: string };
 
 /** One tool for both directions. g2h: date = YYYY-MM-DD (default today). h2g: date = YYYY-MM-DD in Hijri terms (e.g. 1448-09-01). */
-export function convertDate(direction: "g2h", date?: string, locale?: string): G2H | { error: string };
+export function convertDate(direction: "g2h", date?: string, locale?: string, timeZone?: string): G2H | { error: string };
 export function convertDate(direction: "h2g", date?: string, locale?: string): H2G | { error: string };
-export function convertDate(direction: "g2h" | "h2g", date?: string, locale?: string): DateConversion;
-export function convertDate(direction: "g2h" | "h2g", date: string | undefined, locale = "en"): DateConversion {
+export function convertDate(direction: "g2h" | "h2g", date?: string, locale?: string, timeZone?: string): DateConversion;
+export function convertDate(direction: "g2h" | "h2g", date: string | undefined, locale = "en", timeZone?: string): DateConversion {
   if (direction === "g2h") {
-    const d = date ? new Date(`${date}T00:00:00Z`) : new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()));
+    const d = new Date(`${date ?? todayIso(timeZone)}T00:00:00Z`); // "today" is the calendar date in the app time zone (Dhaka), not the UTC date
     if (Number.isNaN(d.getTime())) return { error: "Use the date format YYYY-MM-DD" };
     const h = toHijri(d, locale);
     return { direction, input: iso(d), hijri: h, formatted: `${h.day} ${h.monthName} ${h.year} AH`, weekday: weekday(d, locale) };

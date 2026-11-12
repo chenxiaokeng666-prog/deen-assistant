@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, asc, chat, eq, event, isNull, message, profile, pushSubscription, sql, type Db } from "@deen/db";
 import { Locale, isValidRef } from "@deen/shared";
-import { getPassages } from "@deen/ai";
+import { getPassages, todayIso } from "@deen/ai";
 
 type Env = { Variables: { userId: string; role: string } };
 
@@ -23,7 +23,7 @@ export const unsubUrl = (userId: string, base = process.env.APP_URL ?? "https://
 
 let hadithPool: string[] | null = null;
 /** Deterministic daily pick from the two most reliable collections (Bukhari and Muslim): verbatim text from the corpus. */
-export async function dailyHadith(db: Db, lang: "bn" | "ar" | "en", day = new Date().toISOString().slice(0, 10)) {
+export async function dailyHadith(db: Db, lang: "bn" | "ar" | "en", day = todayIso()) {
   hadithPool ??= ((await db.execute(sql`select ref from passage where source_id in ('hadith-bukhari-en','hadith-muslim-en') and length(text) between 90 and 320 order by ref`)).rows as { ref: string }[]).map((r) => r.ref);
   if (!hadithPool.length) return null;
   let h = 2166136261; for (const ch of day) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }

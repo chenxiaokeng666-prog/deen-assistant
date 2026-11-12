@@ -7,7 +7,7 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { and, asc, bookmark, chat, desc, dhikrLog, eq, feedback, hifzCard, inArray, isNull, legacyAgentChat, message, profile, sql, user, type Db } from "@deen/db";
 import { AYAH_COUNTS, AYAH_RECITERS, ChatRequest, DEFAULT_RECITER, Locale, PICKER_RECITERS, SURAH_NAMES, ayahAudioUrl, ayahReciterFor, detectLocale, getSurahReciter, isAyah, isSurah, isValidRef, surahAudioUrl } from "@deen/shared";
-import { MAX_AUDIO_BYTES, METHOD_NAMES, calculateFaraid, calculateZakat, convertDate, geocode, getMetalPrices, getPassages, prayerTimes, qiblaDirection, ramadanCalendar, runAgent, runAgentStream, search, timeZoneFor, transcribeAudio, type MethodName } from "@deen/ai";
+import { MAX_AUDIO_BYTES, METHOD_NAMES, calculateFaraid, calculateZakat, convertDate, geocode, getMetalPrices, getPassages, prayerTimes, isValidTimeZone, todayIso, qiblaDirection, ramadanCalendar, runAgent, runAgentStream, search, timeZoneFor, transcribeAudio, type MethodName } from "@deen/ai";
 import { createAuth, type Auth } from "./auth.js";
 import { createMailer, type Mailer } from "./mail.js";
 import { registerAdmin } from "./admin.js";
@@ -115,7 +115,7 @@ export function createApp(deps: Deps) {
   app.get("/v1/hijri", (c) => {
     const dir = c.req.query("dir") === "h2g" ? "h2g" : "g2h";
     const date = c.req.query("date");
-    const r = convertDate(dir, date, c.req.query("lang") ?? "en");
+    const tz = c.req.query("tz"); const r = convertDate(dir, date, c.req.query("lang") ?? "en", tz && isValidTimeZone(tz) ? tz : undefined);
     if ("error" in r) return c.json(r, 400);
     // keep the original shape for existing clients (year/month/day/monthName) and add the new fields
     return c.json({ ...r.hijri, ...r });
@@ -204,7 +204,7 @@ export function createApp(deps: Deps) {
     const lang = Locale.catch("en").parse(c.req.query("lang"));
     dailyPool ??= ((await db.execute(sql`select p.ref from passage p where p.source_id = 'quran-en' and length(p.text) between 70 and 260 order by p.surah, p.ayah`)).rows as { ref: string }[]).map((r) => r.ref);
     if (!dailyPool.length) return c.json({ error: "unavailable" }, 503);
-    const day = new Date().toISOString().slice(0, 10);
+    const day = todayIso(isValidTimeZone(c.req.query("tz") ?? "") ? c.req.query("tz") : undefined); // calendar date in Dhaka (or the visitor's zone), not UTC
     let h = 2166136261; for (const ch of day) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
     const [p] = await getPassages(db, [dailyPool[h % dailyPool.length]!], lang);
     c.header("Cache-Control", "public, max-age=3600");
