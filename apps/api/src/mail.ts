@@ -28,7 +28,7 @@ export function createMailer(env: NodeJS.ProcessEnv = process.env, transportOver
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 const FONT = "'Noto Sans Bengali','Segoe UI',Roboto,Helvetica,Arial,sans-serif";
-const C = { green: "#16a34a", dark: "#14532d", ink: "#1a2b22", mute: "#566b5f", bg: "#ffffff", card: "#ffffff", tint: "#f0fdf4", line: "#dcebe1" };
+const C = { green: "#16a34a", dark: "#14532d", ink: "#1a2b22", mute: "#566b5f", bg: "#eef5f0", card: "#ffffff", tint: "#f0fdf4", line: "#dcebe1" };
 
 /** Full-width email shell: coloured header and footer bands run edge to edge, content fills the width (up to 720px on large screens). */
 function shell(o: { title: string; preheader: string; body: string; footer: string }): string {
@@ -36,12 +36,11 @@ function shell(o: { title: string; preheader: string; body: string; footer: stri
 <body style="margin:0;padding:0;background:${C.bg};font-family:${FONT};color:${C.ink};-webkit-text-size-adjust:100%">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${C.bg}">${esc(o.preheader)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;background:${C.bg}">
-<tr><td align="center" bgcolor="#0b4f38" style="background:#0b4f38;background-image:linear-gradient(160deg,#06352a 0%,#0b5c40 55%,#14774f 100%);padding:0;border-bottom:4px solid #e9c46a">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;max-width:720px;margin:0 auto"><tr><td align="center" style="padding:40px 28px 34px">
-    <img src="https://deenassistant.com/icons/icon-192x192.png" width="84" height="84" alt="Deen Assistant" style="display:block;margin:0 auto 16px;width:84px;height:84px;border-radius:22px;border:3px solid rgba(255,255,255,.85)">
-    <div style="font-size:30px;line-height:1.2;font-weight:700;color:#ffffff;letter-spacing:.4px">Deen <span style="color:#e9c46a">Assistant</span></div>
-    <div style="margin-top:10px;font-size:13px;letter-spacing:2.4px;text-transform:uppercase;color:#b7e4cc">Cited Islamic answers</div>
-    <div style="margin-top:18px;font-size:24px;line-height:1.4;color:#fff7df;font-family:'Amiri','Noto Naskh Arabic','Traditional Arabic','Geeza Pro',serif" dir="rtl">بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ</div>
+<tr><td align="center" bgcolor="#0b4f38" style="background:#0b4f38;background-image:linear-gradient(160deg,#06352a 0%,#0b5c40 55%,#14774f 100%);padding:0;border-bottom:3px solid #e9c46a">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;max-width:720px;margin:0 auto"><tr><td align="center" style="padding:18px 28px 16px">
+    <img src="https://deenassistant.com/icons/icon-192x192.png" width="48" height="48" alt="" style="display:inline-block;vertical-align:middle;width:48px;height:48px;border-radius:13px;border:2px solid rgba(255,255,255,.85)">
+    <span style="display:inline-block;vertical-align:middle;margin-left:12px;font-size:23px;line-height:1.2;font-weight:700;color:#ffffff;letter-spacing:.3px">Deen <span style="color:#e9c46a">Assistant</span></span>
+    <div style="margin-top:8px;font-size:17px;line-height:1.4;color:#fff7df;font-family:'Amiri','Noto Naskh Arabic','Traditional Arabic','Geeza Pro',serif" dir="rtl">بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ</div>
   </td></tr></table>
 </td></tr>
 <tr><td style="padding:0">
@@ -57,7 +56,7 @@ const h1 = (t: string) => `<h1 style="margin:0 0 14px;font-size:28px;line-height
 const p = (t: string, extra = "") => `<p style="margin:0 0 16px;${extra}">${esc(t)}</p>`;
 /** Two-column grid of feature cards that stacks on narrow screens. */
 const grid = (items: { icon: string; title: string; text: string }[]) => {
-  const cell = (i: { icon: string; title: string; text: string }) => `<td class="c" valign="top" width="50%" style="width:50%;padding:6px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;background:${C.tint};border:1px solid ${C.line};border-radius:14px"><tr><td style="padding:16px 18px;border-left:5px solid ${C.green};border-radius:14px 0 0 14px"><div style="margin:0 0 4px;font-size:16px;font-weight:700;color:${C.dark}">${esc(i.title)}</div><div style="font-size:14px;line-height:1.6;color:${C.mute}">${esc(i.text)}</div></td></tr></table></td>`;
+  const cell = (i: { icon: string; title: string; text: string }) => `<td class="c" valign="top" width="50%" style="width:50%;padding:6px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;background:${C.tint};border:1px solid ${C.line};border-radius:14px"><tr><td style="padding:16px 18px"><div style="font-size:24px;line-height:1">${i.icon}</div><div style="margin:8px 0 4px;font-size:16px;font-weight:700;color:${C.dark}">${esc(i.title)}</div><div style="font-size:14px;line-height:1.6;color:${C.mute}">${esc(i.text)}</div></td></tr></table></td>`;
   const rows: string[] = []; for (let i = 0; i < items.length; i += 2) rows.push(`<tr>${cell(items[i]!)}${items[i + 1] ? cell(items[i + 1]!) : "<td></td>"}</tr>`);
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;margin:18px -6px 8px;table-layout:fixed">${rows.join("")}</table>`;
 };
