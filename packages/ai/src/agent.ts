@@ -23,6 +23,8 @@ export interface AgentInput {
 }
 export interface AgentStats {
   model: string; retrieval: "pre" | "tool"; retrievalMs: number; firstTokenMs?: number; latencyMs: number; toolCalls: number;
+  /** True when a live tool ran (audio, dates, prayer times, prices, zakat, faraid): such answers must never be cached. */
+  dynamicTools?: boolean;
   inputTokens?: number; outputTokens?: number;
 }
 export interface AgentResult {
@@ -210,6 +212,8 @@ async function prepare(input: AgentInput) {
   };
 }
 
+const STATIC_TOOLS = new Set(["search_scripture", "get_passage"]);
+const usedDynamicTool = (steps: { toolCalls?: { toolName?: string }[] }[]) => steps.some((st) => (st.toolCalls ?? []).some((t) => !STATIC_TOOLS.has(t.toolName ?? "")));
 const countToolCalls = (steps: { toolCalls?: unknown[] }[]) => steps.reduce((n, s) => n + (s.toolCalls?.length ?? 0), 0);
 
 export async function runAgent(input: AgentInput): Promise<AgentResult> {
@@ -222,7 +226,7 @@ export async function runAgent(input: AgentInput): Promise<AgentResult> {
   return {
     answer: v.answer, followups, citations: v.citations, droppedCitations: v.dropped, audio: p.audio,
     usage: { inputTokens: u.inputTokens, outputTokens: u.outputTokens, totalTokens: u.totalTokens },
-    stats: { model: MODEL(input), retrieval: p.hasContext ? "pre" : "tool", retrievalMs: p.retrievalMs, latencyMs: Date.now() - t0, toolCalls: countToolCalls(res.steps as any), inputTokens: u.inputTokens, outputTokens: u.outputTokens },
+    stats: { model: MODEL(input), retrieval: p.hasContext ? "pre" : "tool", retrievalMs: p.retrievalMs, latencyMs: Date.now() - t0, toolCalls: countToolCalls(res.steps as any), dynamicTools: usedDynamicTool(res.steps as any), inputTokens: u.inputTokens, outputTokens: u.outputTokens },
   };
 }
 
@@ -242,11 +246,11 @@ export async function* runAgentStream(input: AgentInput): AsyncGenerator<AgentEv
   const p = await prepare(input);
   const result = streamText({ ...genOptions(input), system: p.system, messages: p.messages, tools: p.tools });
 
-  let stepText = "", emitted = 0, finalText = "", firstTokenMs: number | undefined, toolCalls = 0;
+  let stepText = "", emitted = 0, finalText = "", firstTokenMs: number | undefined, toolCalls = 0, dynamicTools = false;
   for await (const part of result.fullStream) {
     switch (part.type) {
       case "start-step": stepText = ""; emitted = 0; break;
-      case "tool-call": toolCalls++; yield { type: "status", tool: part.toolName }; break;
+      case "tool-call": toolCalls++; if (!STATIC_TOOLS.has(part.toolName)) dynamicTools = true; yield { type: "status", tool: part.toolName }; break;
       case "text-delta": {
         stepText += part.text;
         const end = safeEnd(stepText);
@@ -272,6 +276,6 @@ export async function* runAgentStream(input: AgentInput): AsyncGenerator<AgentEv
   try { usage = await result.totalUsage; } catch { /* usage is best-effort */ }
   yield {
     type: "done", answer: v.answer, followups, citations: v.citations, droppedCitations: v.dropped, audio: p.audio,
-    stats: { model: MODEL(input), retrieval: p.hasContext ? "pre" : "tool", retrievalMs: p.retrievalMs, firstTokenMs, latencyMs: Date.now() - t0, toolCalls, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens },
+    stats: { model: MODEL(input), retrieval: p.hasContext ? "pre" : "tool", retrievalMs: p.retrievalMs, firstTokenMs, latencyMs: Date.now() - t0, toolCalls, dynamicTools, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens },
   };
 }

@@ -54,6 +54,7 @@ export const profile = pgTable("profile", {
   longitude: real("longitude"),
   calcMethod: text("calc_method").notNull().default("MuslimWorldLeague"),
   reciter: text("reciter").notNull().default("ar.alafasy"),
+  emailDigest: boolean("email_digest").notNull().default(false), // opt-in weekly email
   placeName: text("place_name"), // human-readable location (from geocoding) shown next to the saved coordinates
   // Carried over from the legacy (Laravel) system
   role: text("role").notNull().default("user"), // user | admin | super-admin
@@ -109,6 +110,9 @@ export const chat = pgTable("chat", {
   id: text("id").primaryKey(),
   userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
   title: text("title").notNull().default("New chat"),
+  /** Set when the owner shares a read-only link; clearing it revokes the link. */
+  shareToken: text("share_token").unique(),
+  sharedAt: timestamp("shared_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 export const message = pgTable("message", {
@@ -192,3 +196,44 @@ export const adminAudit = pgTable("admin_audit", {
   detail: jsonb("detail").$type<Record<string, unknown>>(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [index("admin_audit_created").on(t.createdAt)]);
+
+/** First-party product events (no third-party trackers). `visitor` is a random id kept in the browser, or a daily-salted hash of the IP. */
+export const event = pgTable("event", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  visitor: text("visitor"),
+  userId: text("user_id"),
+  meta: jsonb("meta").$type<Record<string, unknown>>(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [index("event_name_created").on(t.name, t.createdAt)]);
+
+/** Web Push subscriptions (one per browser) and what the owner wants to be reminded about. */
+export const pushSubscription = pgTable("push_subscription", {
+  id: serial("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  endpoint: text("endpoint").notNull().unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  prefs: jsonb("prefs").$type<{ prayer: boolean; hifz: boolean }>().notNull().default({ prayer: true, hifz: true }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+/** Dedupe for scheduled sends (reminders, digests): one row per user/day/kind. */
+export const sentLog = pgTable("sent_log", {
+  key: text("key").primaryKey(),
+  sentAt: timestamp("sent_at").notNull().defaultNow(),
+});
+
+/** Verified answers to frequently repeated questions, served instantly. Purgeable from the admin console. */
+export const answerCache = pgTable("answer_cache", {
+  key: text("key").primaryKey(), // sha256 of locale|madhhab|normalized question
+  question: text("question").notNull(),
+  locale: text("locale").notNull(),
+  madhhab: text("madhhab").notNull(),
+  answer: text("answer").notNull(),
+  followups: jsonb("followups").$type<string[]>().notNull().default([]),
+  citations: jsonb("citations").$type<string[]>().notNull().default([]),
+  hits: integer("hits").notNull().default(0),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  lastHitAt: timestamp("last_hit_at"),
+});

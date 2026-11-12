@@ -2,7 +2,10 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Bars, ErrorNote, Stat, num, useAdmin, when } from "./shared";
 
+interface Frac { eligible: number; returned: number }
 interface Ins {
+  funnel: { visitors: number; trial_visitors: number; trial_questions: number; trial_blocked: number; gate_seen: number; signup_clicks: number; signups: number; shares: number; push_optins: number; installs: number };
+  retention: { d1: Frac; d7: Frac; d30: Frac }; cache: { entries: number; hits: number };
   days: number; sampled: number; languageMix: { english: number; bengaliScript: number; banglish: number; arabic: number };
   topCited: { ref: string; n: number }[]; topQuestions: { question: string; n: number }[]; hourly: { hour: number; n: number }[];
   toolUsage: { tool_calls: number; retrieval: string; n: number }[]; activeUsers: { dau: number; wau: number; mau: number }; signupsPerDay: { day: string; n: number }[];
@@ -15,8 +18,19 @@ export function Insights({ days, openChat }: { days: number; openChat: (id: stri
   const mixTotal = Math.max(1, Object.values(d.languageMix).reduce((a, b) => a + b, 0));
   const hours = Array.from({ length: 24 }, (_, h) => ({ key: `${h}:00`, value: d.hourly.find((x) => x.hour === h)?.n ?? 0 }));
   const lang: [string, number][] = [["English", d.languageMix.english], ["Bengali script", d.languageMix.bengaliScript], ["Banglish (Bengali in Latin letters)", d.languageMix.banglish], ["Arabic", d.languageMix.arabic]];
+  const f = d.funnel; const pct = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 100)}%` : "–");
+  const R = (k: "d1" | "d7" | "d30", label: string) => <Stat key={k} label={label} value={pct(d.retention[k].returned, d.retention[k].eligible)} hint={`${d.retention[k].returned} of ${d.retention[k].eligible} new askers`} />;
   return (
     <div className="space-y-4">
+      <Card><CardHeader><CardTitle className="text-base">Growth funnel (last {d.days} days)</CardTitle></CardHeader><CardContent className="space-y-3">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <Stat label="Visitors" value={num(f.visitors)} hint="distinct browsers" /><Stat label="Tried a free question" value={num(f.trial_visitors)} hint={`${pct(f.trial_visitors, f.visitors)} of visitors · ${num(f.trial_questions)} questions`} />
+          <Stat label="Hit the free limit" value={num(f.trial_blocked)} hint={`${num(f.signup_clicks)} clicked sign-up`} /><Stat label="New accounts" value={num(f.signups)} />
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">{R("d1", "Came back within 1 day")}{R("d7", "Came back within 7 days")}{R("d30", "Came back within 30 days")}
+          <Stat label="Shares · installs · reminders" value={`${num(f.shares)} · ${num(f.installs)} · ${num(f.push_optins)}`} hint={`saved answers: ${num(d.cache.entries)}, served ${num(d.cache.hits)}×`} /></div>
+        <p className="text-xs text-muted-foreground">Visitors are counted from when tracking was added. &ldquo;Came back&rdquo; means asking again on a later day after the first question.</p>
+      </CardContent></Card>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Stat label="Active today" value={num(d.activeUsers.dau)} /><Stat label="Active 7 days" value={num(d.activeUsers.wau)} /><Stat label="Active 30 days" value={num(d.activeUsers.mau)} />
         <Stat label="Average answer length" value={`${num(d.quality.avg_answer_words)} words`} hint={`${num(d.quality.up)} 👍 · ${num(d.quality.down)} 👎`} />

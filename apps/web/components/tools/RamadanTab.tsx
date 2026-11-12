@@ -1,4 +1,5 @@
 "use client";
+import { ShareMenu } from "@/components/share-menu";
 import { useEffect, useState } from "react";
 import { Loader2, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -42,7 +43,7 @@ export function RamadanTab() {
         {cal && !loading && (
           <>
             <div className="flex items-center justify-between"><p className="text-sm text-muted-foreground">{cal.place && <b className="text-foreground">{cal.place} · </b>}{cal.start} → {cal.end} · {cal.method}</p>
-              <Button variant="outline" size="sm" className="print:hidden gap-1" onClick={() => window.print()}><Printer className="h-4 w-4" />{T("print")}</Button></div>
+              <span className="flex items-center gap-1 print:hidden"><ShareMenu text={`Ramadan ${cal.hijriYear}${cal.place ? ` · ${cal.place}` : ""}: ${cal.start} → ${cal.end}. Sehri and iftar times for every day:`} url="https://deenassistant.com/tools" className="h-8 px-2" /><Button variant="outline" size="sm" className="gap-1" onClick={() => window.print()}><Printer className="h-4 w-4" />{T("print")}</Button></span></div>
             <div className="overflow-x-auto rounded-lg border">
               <table className="w-full text-sm"><thead className="bg-muted text-left"><tr><th className="p-2">{T("day")}</th><th className="p-2">{T("date")}</th><th className="p-2">{T("sehri")}</th><th className="p-2">{T("iftar")}</th></tr></thead>
                 <tbody>{cal.days.map((d) => (

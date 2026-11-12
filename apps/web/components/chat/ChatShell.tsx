@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { ShareChat } from "@/components/chat/ShareChat";
 import { AnswerCard } from "@/components/chat/AnswerCard";
 import { Composer } from "@/components/chat/Composer";
 import { EmptyState } from "@/components/chat/EmptyState";
@@ -20,6 +21,7 @@ import { api, streamChat } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { EVENTS } from "@/lib/constants";
 import { useI18n } from "@/lib/i18n";
+import { track } from "@/lib/track";
 import type { ChatLang, ChatRow, Msg } from "@/lib/chat-types";
 import type { Source } from "@/components/source-card";
 
@@ -90,6 +92,9 @@ export default function ChatShell() {
     } catch { toast.error("Could not load this conversation"); }
   }, [locale]);
 
+  // Landing from a public question or verse page: /?q=<text> fills the box (never sent automatically)
+  useEffect(() => { const q = new URLSearchParams(window.location.search).get("q"); if (q) setInput(q.slice(0, 500)); }, []);
+
   // Deep link: /?c=<chatId>
   useEffect(() => { if (!user) return; const c = new URLSearchParams(window.location.search).get("c"); if (c && c !== chatIdRef.current) void openChat(c); }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -132,7 +137,7 @@ export default function ChatShell() {
       if (!user) setGate("soft");
     } catch (ex: any) {
       upsertAssistant(aid, () => null);
-      if (!user && ex?.status === 429) { setMessages((all) => all.filter((m) => !(m.role === "user" && m.content === text && m === all.at(-1)))); setGate(ex.code === "trial_unavailable" ? "off" : "hard"); if (!regen) setInput(text); }
+      if (!user && ex?.status === 429) { setMessages((all) => all.filter((m) => !(m.role === "user" && m.content === text && m === all.at(-1)))); setGate(ex.code === "trial_unavailable" ? "off" : "hard"); track("trial_gate_seen"); if (!regen) setInput(text); }
       else if (ex?.name === "AbortError") toast.message("Stopped");
       else toast.error(ex?.status === 429 ? "Daily question limit reached. Please try again tomorrow." : "Something went wrong. Please try again.");
     } finally { setBusy(false); setStatus(undefined); abortRef.current = null; if (user) void refreshChats(); }
@@ -169,8 +174,8 @@ export default function ChatShell() {
   const gateBanner = gate !== "none" && !user ? (
     <div role="status" className={`mb-2 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm ${gate === "soft" ? "bg-muted/50 text-muted-foreground" : "border-primary/40 bg-primary/5"}`}>
       <span className="flex-1 min-w-48">{gate === "soft" ? TRIAL[locale].soft : gate === "hard" ? TRIAL[locale].hard : TRIAL[locale].off}</span>
-      <Link href="/auth/login"><Button size="sm" variant={gate === "soft" ? "outline" : "default"}>{TRIAL[locale].signin}</Button></Link>
-      <Link href="/auth/register"><Button size="sm" variant="outline">{TRIAL[locale].signup}</Button></Link>
+      <Link href="/auth/login" onClick={() => track("signup_click", { where: "gate_login" })}><Button size="sm" variant={gate === "soft" ? "outline" : "default"}>{TRIAL[locale].signin}</Button></Link>
+      <Link href="/auth/register" onClick={() => track("signup_click", { where: "gate_register" })}><Button size="sm" variant="outline">{TRIAL[locale].signup}</Button></Link>
     </div>
   ) : null;
 
@@ -189,8 +194,10 @@ export default function ChatShell() {
         <div className="flex items-center gap-2 border-b px-2 py-1.5 md:hidden">
           <Button variant="ghost" size="icon" onClick={() => setDrawer(true)} aria-label="Open chat history"><Menu className="h-5 w-5" /></Button>
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
+          {user && activeId && <ShareChat chatId={activeId} locale={locale} />}
           <Button variant="ghost" size="icon" onClick={newChat} aria-label="New chat"><MessageSquarePlus className="h-5 w-5" /></Button>
         </div>
+        {user && activeId && !showEmpty && <div className="hidden md:flex items-center justify-end border-b px-4 py-1"><ShareChat chatId={activeId} locale={locale} /></div>}
 
         <div ref={scrollRef} onScroll={onScroll} className="flex-1 overflow-y-auto overscroll-contain" data-testid="thread">
           {showEmpty ? (

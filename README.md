@@ -59,6 +59,7 @@ Development reads `.env`; production reads `.env.production` (mode 600, never co
 | `BETTER_AUTH_SECRET` | yes | Session signing. Changing it signs everyone out |
 | `APP_URL` | yes | Public web origin (`https://deenassistant.com`). Used for CORS and as the trusted origin |
 | `API_URL` | yes | Public API origin used to build OAuth redirect URLs (same origin in production) |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | for reminders | Web Push keys (generate with `node -e 'console.log(require("web-push").generateVAPIDKeys())'` from `apps/api`). Without them the push endpoints answer 503 and nothing is sent. Do not change them once users have subscribed |
 | `NEXT_PUBLIC_API_URL` | build time | **Baked into the web build.** Empty in production (same origin). If unset the build falls back to `http://localhost:4000`, which breaks the live site |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_ID/SECRET` | for Google login | Same client ID as the old site, so existing Google users keep their accounts |
 | `GITHUB_CLIENT_ID/SECRET` | for GitHub login | The legacy callback path `/api/v1/auth/github/callback` is routed by nginx |
@@ -150,6 +151,14 @@ Current super-admin: `mrj.cse15@gmail.com`.
 - **Security:** no code-execution tool; CSP and security headers in `apps/web/next.config.mjs`; per-IP limits on auth and anonymous traffic,
   per-user daily limit on questions and hourly limit on voice. Better Auth reads the client IP from `x-forwarded-for` (set by nginx).
 
+## Growth features (how they work)
+- **Free trial:** `POST /v1/try/chat/stream`, no account, nothing stored. Settings `anon_daily_limit` (per visitor IP per day) and `anon_global_daily_limit`.
+- **Saved answers (cache):** a repeated first question in the same language and madhhab is answered instantly from `answer_cache`. Never used for follow-ups, regenerate, or any answer that used a live tool (audio, dates, prayer times, prices, zakat, faraid). A thumbs-down deletes the cached answer; admins can remove entries under Settings. Turn off with setting `answer_cache_enabled`.
+- **Reminders and email:** `apps/api/src/scheduler.ts` runs every minute inside the API process. Prayer and Hifz push notifications go to users who opted in and saved a place; the weekly email goes out Friday 09:00-12:00 Dhaka time to users with `email_digest` on, with a signed one-click unsubscribe link. Every send is claimed once in `sent_log`, so a restart or a second tick cannot send twice.
+- **Public pages for search engines:** `/questions` and `/questions/<topic>` (topics in `apps/web/lib/topics.ts`; each page shows verbatim passages found by search, no generated text), `/quran/<surah>/<ayah>`, `/methodology`; all in the sitemap. `/s/<token>` shared conversations are `noindex`.
+- **Share cards:** `/card/verse?ref=quran:2:153&lang=bn` renders a 1200x630 PNG with `sharp` (Pango shapes Bengali and Arabic; fonts are in `apps/web/assets/fonts`, SIL OFL).
+- **First-party analytics:** `event` table (`/v1/events` from the browser, plus server-side trial events). The admin Insights tab shows the funnel and day-1/7/30 return rates. No third-party trackers.
+
 ## Troubleshooting
 | Symptom | Cause and fix |
 |---|---|
@@ -161,6 +170,7 @@ Current super-admin: `mrj.cse15@gmail.com`.
 | Reset emails fail with `535` | Gmail rejected the SMTP password. Create a new app password and update `SMTP_PASS` |
 | A user cannot sign in, message says "disabled" | An admin disabled the account. Enable it under Users |
 | `ERR_BLOCKED_BY_CLIENT` for an ads script | Old AdSense script, now removed from the site. Hard refresh |
+| Share card returns 500 | Check `pm2 logs deen-v2-web` for `card render failed`; fonts must exist in `apps/web/assets/fonts` on the server |
 | API tests leave `@example.test` users | Delete them: `delete from "user" where email like '%@example.test'` |
 
 ## Features and API

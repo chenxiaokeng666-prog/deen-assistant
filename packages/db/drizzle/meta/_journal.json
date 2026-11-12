@@ -43,6 +43,13 @@
       "when": 1794517457387,
       "tag": "0005_complete_magdalene",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794520978295,
+      "tag": "0006_chubby_ben_grimm",
+      "breakpoints": true
     }
   ]
 }

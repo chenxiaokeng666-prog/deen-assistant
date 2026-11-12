@@ -52,6 +52,9 @@ export default function PrivacyPage() {
             <li><strong>Recitation audio:</strong> when you play a recitation, your browser downloads the audio from the islamic.network content network, which can see your IP address as for any web request.</li>
             <li><strong>Free trial without an account:</strong> visitors can ask a few questions without signing in. Those questions and answers are not stored by us. Your IP address is used only to count how many free questions you have used today.</li>
             <li><strong>Review by administrators:</strong> to find mistakes and improve answers, authorised administrators can read saved conversations and the feedback you give. Every time an administrator opens a conversation, it is recorded in an audit log. We do not use conversations for advertising and we do not sell them.</li>
+            <li><strong>Reminders and emails (optional):</strong> if you turn on prayer reminders we store your browser&apos;s push subscription and the place you saved, to send notifications at prayer times. If you turn on the weekly email we use your email address to send it, with a one-click unsubscribe link. You can turn either off at any time.</li>
+            <li><strong>Shared conversations:</strong> if you choose &ldquo;Share conversation&rdquo; we create a public link that shows that one conversation and its sources, without your name or email. Anyone with the link can read it until you stop sharing. Shared pages are not offered to search engines.</li>
+            <li><strong>Product statistics:</strong> we count anonymous events such as visits, shares and free-trial questions in our own database, without third-party trackers or advertising cookies, to understand what helps people.</li>
             <li><strong>Prices:</strong> zakat uses gold and silver prices fetched by our server from public price services; no information about you is sent.</li>
           </ul>
         </Block>

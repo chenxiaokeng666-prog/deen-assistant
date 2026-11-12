@@ -206,7 +206,26 @@ export function registerAdmin(authed: Hono<any>, deps: { db: Db; settings: Setti
     const signups = await rowsOf(db, sql`select to_char(date_trunc('day', created_at), 'YYYY-MM-DD') as day, count(*)::int as n from "user" where id not like 'lg\\_%' and created_at > ${since} group by 1 order by 1`);
     const unansweredSamples = await rowsOf(db, sql`select q.id, q.chat_id as "chatId", q.content as question, q.created_at as "createdAt" from message q where q.role='user' and q.created_at > ${since} and coalesce((select n.role from message n where n.chat_id = q.chat_id and n.id > q.id and n.superseded_at is null order by n.id limit 1), 'none') <> 'assistant' order by q.id desc limit 20`);
     const quality = (await rowsOf(db, sql`select (select count(*) from message where role='assistant' and latency_ms is not null and created_at > ${since})::int as answers, (select count(*) from feedback where rating = -1 and created_at > ${since})::int as down, (select count(*) from feedback where rating = 1 and created_at > ${since})::int as up, (select round(avg(array_length(regexp_split_to_array(content, '\\s+'), 1)))::int from message where role='assistant' and latency_ms is not null and created_at > ${since}) as avg_answer_words`))[0];
-    return c.json({ days, sampled: qs.length, languageMix: mix, topCited, topQuestions, hourly, toolUsage, activeUsers: active, signupsPerDay: signups, unansweredSamples, quality });
+    const ev = (await rowsOf(db, sql`select
+        count(distinct visitor) filter (where name='visit')::int as visitors,
+        count(distinct visitor) filter (where name='trial_question')::int as trial_visitors,
+        count(*) filter (where name='trial_question')::int as trial_questions,
+        count(distinct visitor) filter (where name='trial_blocked')::int as trial_blocked,
+        count(distinct visitor) filter (where name='trial_gate_seen')::int as gate_seen,
+        count(*) filter (where name='signup_click')::int as signup_clicks,
+        count(*) filter (where name in ('share','chat_shared'))::int as shares,
+        count(*) filter (where name='push_optin')::int as push_optins,
+        count(*) filter (where name='install')::int as installs
+      from event where created_at > ${since}`))[0];
+    const nativeSignups = (await rowsOf(db, sql`select count(*)::int as n from "user" where id not like 'lg\\_%' and created_at > ${since}`))[0].n as number;
+    const ret = async (n: number) => (await rowsOf(db, sql`
+      with firsts as (select c.user_id, min(m.created_at) as f from message m join chat c on c.id = m.chat_id where m.role = 'user' group by 1)
+      select count(*)::int as eligible,
+        count(*) filter (where exists (select 1 from message m2 join chat c2 on c2.id = m2.chat_id where c2.user_id = firsts.user_id and m2.role = 'user' and m2.created_at >= date_trunc('day', firsts.f) + interval '1 day' and m2.created_at < date_trunc('day', firsts.f) + (${n} + 1) * interval '1 day'))::int as returned
+      from firsts where f > ${since} and f <= now() - (${n} || ' days')::interval`))[0] as { eligible: number; returned: number };
+    const retention = { d1: await ret(1), d7: await ret(7), d30: await ret(30) };
+    const cache = (await rowsOf(db, sql`select count(*)::int as entries, coalesce(sum(hits),0)::int as hits from answer_cache`))[0];
+    return c.json({ days, sampled: qs.length, funnel: { ...ev, signups: nativeSignups }, retention, cache, languageMix: mix, topCited, topQuestions, hourly, toolUsage, activeUsers: active, signupsPerDay: signups, unansweredSamples, quality });
   });
 
   // ---------------- system ----------------
@@ -247,6 +266,16 @@ export function registerAdmin(authed: Hono<any>, deps: { db: Db; settings: Setti
     for (const [k, ch] of Object.entries(changes)) await settings.set(k, ch.to, c.get("userId"));
     if (Object.keys(changes).length) await logAudit(db, c.get("userId"), "change_settings", "settings", undefined, changes);
     return c.json({ ok: true, changed: Object.keys(changes) });
+  });
+
+  // ---------------- answer cache ----------------
+  admin.get("/cache", async (c) => c.json({ items: await rowsOf(db, sql`select key, question, locale, madhhab, hits, created_at as "createdAt", last_hit_at as "lastHitAt", left(answer, 300) as answer from answer_cache order by hits desc, created_at desc limit 100`) }));
+  admin.delete("/cache", async (c) => {
+    if (!isSuper(c)) return c.json({ error: "super_admin_required" }, 403);
+    const key = c.req.query("key");
+    const n = key ? (await db.execute(sql`delete from answer_cache where key = ${key}`)).rowCount : (await db.execute(sql`delete from answer_cache`)).rowCount;
+    await logAudit(db, c.get("userId"), "purge_cache", "answer_cache", key, { removed: n ?? 0 });
+    return c.json({ ok: true, removed: n ?? 0 });
   });
 
   // ---------------- audit log ----------------

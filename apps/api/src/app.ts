@@ -11,6 +11,8 @@ import { MAX_AUDIO_BYTES, METHOD_NAMES, calculateFaraid, calculateZakat, convert
 import { createAuth, type Auth } from "./auth.js";
 import { createMailer, type Mailer } from "./mail.js";
 import { registerAdmin } from "./admin.js";
+import * as answers from "./cache.js";
+import { registerGrowth, logEvent, visitorHash, ipOf } from "./growth.js";
 import { recordError } from "./errors.js";
 import { createSettings, type Settings } from "./settings.js";
 import { review } from "./hifz.js";
@@ -18,7 +20,7 @@ import { createLimiter } from "./ratelimit.js";
 
 type Env = { Variables: { userId: string; role: string } };
 
-export interface Deps { db: Db; auth?: Auth; agent?: typeof runAgent; agentStream?: typeof runAgentStream; mailer?: Mailer | null; transcribe?: typeof transcribeAudio; settings?: Settings }
+export interface Deps { db: Db; auth?: Auth; agent?: typeof runAgent; agentStream?: typeof runAgentStream; mailer?: Mailer | null; transcribe?: typeof transcribeAudio; settings?: Settings; vapidPublicKey?: string | null }
 
 export function createApp(deps: Deps) {
   const { db } = deps;
@@ -69,8 +71,10 @@ export function createApp(deps: Deps) {
     const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
     const body = TryBody.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "invalid_request" }, 400);
-    if (!tryLimit(ip)) return c.json({ error: "trial_used" }, 429); // the visitor has used their free questions: ask them to sign in
-    if (!tryGlobal("all")) return c.json({ error: "trial_unavailable" }, 429);
+    const visitor = visitorHash(ip);
+    if (!tryLimit(ip)) { void logEvent(db, "trial_blocked", { visitor }); return c.json({ error: "trial_used" }, 429); } // the visitor has used their free questions: ask them to sign in
+    if (!tryGlobal("all")) { void logEvent(db, "trial_blocked", { visitor, meta: { reason: "global" } }); return c.json({ error: "trial_unavailable" }, 429); }
+    void logEvent(db, "trial_question", { visitor, meta: { locale: body.data.locale ?? "auto" } });
     const history = body.data.history ?? [];
     const prevUser = [...history].reverse().find((m) => m.role === "user");
     const locale = body.data.locale && body.data.locale !== "auto" ? body.data.locale : detectLocale(body.data.message, prevUser ? detectLocale(prevUser.content) : "en");
@@ -80,10 +84,15 @@ export function createApp(deps: Deps) {
       const send = (event: string, data: unknown) => stream.writeSSE({ event, data: JSON.stringify(data) });
       try {
         await send("meta", { chatId: "trial", locale });
-        for await (const ev of agentStream({ db, message: body.data.message, locale, madhhab: body.data.madhhab ?? "none", reciter: DEFAULT_RECITER, history })) {
+        const madhhab = body.data.madhhab ?? "none";
+        const useCache = settings.get<boolean>("answer_cache_enabled") && answers.cacheable({ historyLength: history.length, text: body.data.message });
+        const hit = useCache ? await answers.lookup(db, locale, madhhab, body.data.message).catch(() => null) : null;
+        if (hit) { await send("delta", { type: "delta", text: hit.answer }); await send("done", { answer: hit.answer, followups: hit.followups, citations: hit.citations, audio: [], cached: true }); return; }
+        for await (const ev of agentStream({ db, message: body.data.message, locale, madhhab, reciter: DEFAULT_RECITER, history })) {
           if (stream.aborted) return;
           if (ev.type !== "done") { await send(ev.type, ev); continue; }
           if (!ev.answer.trim()) { await send("error", { error: "empty_answer" }); return; }
+          if (useCache) void answers.store(db, { locale, madhhab, text: body.data.message, answer: ev.answer, followups: ev.followups ?? [], citations: ev.citations, audioCount: (ev.audio ?? []).length, dynamicTools: (ev.stats as any)?.dynamicTools });
           await send("done", { answer: ev.answer, followups: ev.followups ?? [], citations: ev.citations, audio: ev.audio ?? [] });
         }
       } catch (e) {
@@ -243,7 +252,7 @@ export function createApp(deps: Deps) {
     return c.json({
       id: userId, name: u?.name ?? "", email: u?.email?.endsWith("@legacy.invalid") ? null : u?.email ?? null, image: u?.image ?? null,
       locale: p?.locale ?? "en", madhhab: p?.madhhab ?? "none", gender: p?.gender ?? null, address: p?.address ?? null,
-      latitude: p?.latitude ?? null, longitude: p?.longitude ?? null, placeName: p?.placeName ?? null, calcMethod: p?.calcMethod ?? "MuslimWorldLeague", reciter: p?.reciter ?? DEFAULT_RECITER, role: p?.role ?? "user",
+      latitude: p?.latitude ?? null, longitude: p?.longitude ?? null, placeName: p?.placeName ?? null, calcMethod: p?.calcMethod ?? "MuslimWorldLeague", reciter: p?.reciter ?? DEFAULT_RECITER, role: p?.role ?? "user", emailDigest: p?.emailDigest ?? false,
     });
   });
   authed.put("/me", async (c) => {
@@ -253,7 +262,7 @@ export function createApp(deps: Deps) {
       gender: z.enum(["male", "female"]).nullable().optional(), address: z.string().max(200).nullable().optional(),
       latitude: z.number().min(-90).max(90).nullable().optional(), longitude: z.number().min(-180).max(180).nullable().optional(),
       calcMethod: z.enum(METHOD_NAMES as [string, ...string[]]).optional(),
-      reciter: z.string().refine((id) => PICKER_RECITERS.some((r) => r.id === id), "unknown reciter").optional(), placeName: z.string().max(160).nullable().optional(),
+      reciter: z.string().refine((id) => PICKER_RECITERS.some((r) => r.id === id), "unknown reciter").optional(), placeName: z.string().max(160).nullable().optional(), emailDigest: z.boolean().optional(),
     }).safeParse(await c.req.json().catch(() => null));
     if (!b.success) return c.json({ error: "invalid_request" }, 400);
     const userId = c.get("userId");
@@ -303,7 +312,7 @@ export function createApp(deps: Deps) {
     const prevUser = [...history].reverse().find((m) => m.role === "user");
     const locale = body.data.locale && body.data.locale !== "auto" ? body.data.locale : detectLocale(text, prevUser ? detectLocale(prevUser.content) : "en");
     if (!regenerate) await db.insert(message).values({ chatId, role: "user", content: text });
-    return { chatId, text, locale, madhhab, reciter, history } as const;
+    return { chatId, text, locale, madhhab, reciter, history, regenerate: !!regenerate } as const;
   }
 
   type Done = { answer: string; followups?: string[]; audio?: unknown[]; citations: { ref: string }[]; stats?: { model?: string; inputTokens?: number; outputTokens?: number; latencyMs?: number; firstTokenMs?: number; toolCalls?: number; retrieval?: string } };
@@ -352,11 +361,20 @@ export function createApp(deps: Deps) {
       const send = (event: string, data: unknown) => stream.writeSSE({ event, data: JSON.stringify(data) });
       try {
         await send("meta", { chatId: p.chatId, locale: p.locale });
+        const useCache = settings.get<boolean>("answer_cache_enabled") && !p.regenerate && answers.cacheable({ historyLength: p.history.length, text: p.text });
+        const hit = useCache ? await answers.lookup(db, p.locale, p.madhhab, p.text).catch(() => null) : null;
+        if (hit) {
+          await send("delta", { type: "delta", text: hit.answer });
+          const messageId = await saveAssistant(p.chatId, { answer: hit.answer, followups: hit.followups, citations: hit.citations, audio: [], stats: { model: "cache", retrieval: "cache", toolCalls: 0 } });
+          await send("done", { messageId, answer: hit.answer, followups: hit.followups, citations: hit.citations, audio: [], cached: true });
+          return;
+        }
         for await (const ev of agentStream({ db, message: p.text, locale: p.locale, madhhab: p.madhhab, reciter: p.reciter, history: p.history })) {
           if (stream.aborted) return;
           if (ev.type !== "done") { await send(ev.type, ev); continue; }
           if (!ev.answer.trim()) { await send("error", { error: "empty_answer" }); return; }
           const messageId = await saveAssistant(p.chatId, ev);
+          if (useCache && !stream.aborted) void answers.store(db, { locale: p.locale, madhhab: p.madhhab, text: p.text, answer: ev.answer, followups: ev.followups ?? [], citations: ev.citations, audioCount: (ev.audio ?? []).length, dynamicTools: (ev.stats as any)?.dynamicTools });
           await send("done", { messageId, answer: ev.answer, followups: ev.followups ?? [], citations: ev.citations, audio: ev.audio ?? [] });
         }
       } catch (e) {
@@ -389,8 +407,9 @@ export function createApp(deps: Deps) {
     const id = Number(c.req.param("id")); const userId = c.get("userId");
     const b = z.object({ rating: z.union([z.literal(1), z.literal(-1)]), reason: z.string().trim().max(500).optional() }).safeParse(await c.req.json().catch(() => null));
     if (!Number.isInteger(id) || !b.success) return c.json({ error: "invalid_request" }, 400);
-    const [m] = await db.select({ id: message.id }).from(message).innerJoin(chat, eq(chat.id, message.chatId)).where(and(eq(message.id, id), eq(message.role, "assistant"), eq(chat.userId, userId)));
+    const [m] = await db.select({ id: message.id, content: message.content }).from(message).innerJoin(chat, eq(chat.id, message.chatId)).where(and(eq(message.id, id), eq(message.role, "assistant"), eq(chat.userId, userId)));
     if (!m) return c.json({ error: "not_found" }, 404);
+    if (b.data.rating === -1) await answers.dropByAnswer(db, m.content); // a reported answer must not be served to the next person
     await db.insert(feedback).values({ messageId: id, userId, rating: b.data.rating, reason: b.data.reason ?? null })
       .onConflictDoUpdate({ target: [feedback.messageId, feedback.userId], set: { rating: b.data.rating, reason: b.data.reason ?? null } });
     return c.json({ ok: true });
@@ -461,6 +480,7 @@ export function createApp(deps: Deps) {
   });
 
   registerAdmin(authed, { db, settings, startedAt });
+  registerGrowth(app, authed, { db, vapidPublicKey: deps.vapidPublicKey === undefined ? process.env.VAPID_PUBLIC_KEY ?? null : deps.vapidPublicKey });
 
   app.route("/v1", authed);
   return app;

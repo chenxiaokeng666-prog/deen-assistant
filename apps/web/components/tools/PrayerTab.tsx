@@ -7,6 +7,9 @@ import { api } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { tt } from "@/lib/tools-i18n";
 import { usePlace } from "@/hooks/use-place";
+import { ShareMenu } from "@/components/share-menu";
+import { QiblaCompass } from "@/components/tools/QiblaCompass";
+import { PushToggle } from "@/components/tools/PushToggle";
 
 export const METHODS = ["MuslimWorldLeague", "Egyptian", "Karachi", "UmmAlQura", "NorthAmerica", "Dubai", "Qatar", "Kuwait", "Singapore", "Turkey", "Tehran"] as const;
 interface Prayer { fajr: string; sunrise: string; dhuhr: string; asr: string; maghrib: string; isha: string; method: string; hanafiAsr: boolean; timeZone: string; qiblaDegrees: number; hijri: string | null }
@@ -44,8 +47,11 @@ export function PrayerTab() {
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-base">{rows.map(([label, key]) => <div key={key} className="contents"><dt className="text-muted-foreground">{T(label)}</dt><dd className="font-semibold tabular-nums">{String(res[key])}</dd></div>)}
               <dt className="text-muted-foreground">{T("qibla")}</dt><dd className="font-semibold">{res.qiblaDegrees}{T("degrees")}</dd></dl>
             <p className="text-xs text-muted-foreground">{res.hijri && <>{res.hijri} · </>}{res.method}{res.hanafiAsr ? " · Hanafi Asr" : ""} · {res.timeZone}</p>
+            <div className="flex items-center gap-1 text-xs text-muted-foreground"><ShareMenu text={`${place?.name ? `${place.name}: ` : ""}Fajr ${res.fajr} · Dhuhr ${res.dhuhr} · Asr ${res.asr} · Maghrib ${res.maghrib} · Isha ${res.isha}`} url="https://deenassistant.com/tools" className="h-8 px-2" />{T("qibla") && <span>Share with family</span>}</div>
+            <QiblaCompass qibla={res.qiblaDegrees} locale={locale} />
           </div>
         )}
+        <PushToggle locale={locale} place={place ? { lat: place.lat, lng: place.lng, name: place.name } : null} />
       </CardContent>
     </Card>
   );

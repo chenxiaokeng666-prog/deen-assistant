@@ -3,7 +3,7 @@ import { useState } from "react";
 import { ErrorNote, Pager, inputCls, useAdmin, when } from "./shared";
 
 interface List { total: number; page: number; pageSize: number; items: { id: number; action: string; targetType: string | null; targetId: string | null; detail: Record<string, unknown> | null; createdAt: string; adminEmail: string | null }[] }
-const ACTIONS = ["view_user", "view_chat", "disable_user", "enable_user", "change_role", "revoke_sessions", "delete_user", "triage_report", "change_settings"];
+const ACTIONS = ["view_user", "view_chat", "disable_user", "enable_user", "change_role", "revoke_sessions", "delete_user", "triage_report", "change_settings", "purge_cache", "winback_email"];
 
 export function Audit() {
   const [action, setAction] = useState(""); const [page, setPage] = useState(1);
