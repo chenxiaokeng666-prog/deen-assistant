@@ -26,7 +26,7 @@ Live at https://deenassistant.com. This replaced the old Laravel + Agent Zero sy
 | `packages/corpus` | Ingest Quran (ar/en/bn) and six hadith collections, and embed passages |
 | `packages/legacy` | Idempotent importer from the old system (kept for reference; the old MySQL source is no longer needed) |
 | `packages/evals` | Retrieval set, agent checks, tool checks, verifier and fatwa-referral checks |
-| `infra` | nginx configs, pm2 ecosystem, `backup-db.sh`, Dockerfiles, `cutover.sh` (historical, used once to switch from the old system) |
+| `infra` | Dockerfiles, `docker-compose*.yml`, `Caddyfile`, pm2 ecosystem, `deploy.sh`, `backup-db.sh` |
 
 Stack: pnpm + Turborepo, TypeScript throughout, Postgres (no pgvector), Gemini models, Better Auth.
 
@@ -76,7 +76,7 @@ Development reads `.env`; production reads `.env.production` (mode 600, never co
 Single origin behind nginx on the VPS:
 - `/` goes to Next.js on `127.0.0.1:3000`
 - `/v1/*` and `/api/auth/*` go to the Hono API on `127.0.0.1:4000` (SSE chat has buffering off)
-- nginx config: `infra/nginx/`, installed as `/etc/nginx/sites-available/deen-assistant-main.conf` with the shared snippet `/etc/nginx/deen-v2-proxy.conf`; TLS via Certbot.
+- Reverse proxy: see `infra/Caddyfile` for a generic TLS reverse proxy example (or configure nginx/Caddy on your host).
 
 Processes run under pm2 from `infra/ecosystem.config.cjs`: `deen-v2-api` (runs `apps/api/dist/index.js`, restarts above 1 GB) and `deen-v2-web`.
 Both load secrets with `node --env-file=.env.production`. **The API runs compiled code from `dist/`, so rebuild before restarting.**
