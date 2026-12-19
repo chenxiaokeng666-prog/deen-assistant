@@ -7,10 +7,12 @@ voice questions, Hifz spaced repetition, bookmarks, chat history, share cards, a
 Live at https://deenassistant.com. This replaced the old Laravel + Agent Zero system, which has been removed
 (its data was migrated; a full backup of it was kept outside this repository).
 
+> **Open Source & Contributions Welcome:** Deen Assistant is open-sourced under the [MIT License](LICENSE). Whether you are a developer, designer, translator, or researcher, we would love your help — see the [Roadmap](#roadmap) and [Contributing](#contributing) sections below.
+
 ## Contents
 1. [Layout](#layout) · 2. [Run locally](#run-locally) · 3. [Configuration](#configuration) · 4. [Production](#production)
 5. [Deploying a change](#deploying-a-change) · 6. [Admin console](#admin-console) · 7. [Operations](#operations)
-8. [Troubleshooting](#troubleshooting) · 9. [Features and API](#features-and-api) · 10. [Design notes](#design-notes) · 11. [Known limits](#known-limits)
+8. [Troubleshooting](#troubleshooting) · 9. [Features and API](#features-and-api) · 10. [Design notes](#design-notes) · 11. [Known limits](#known-limits) · 12. [Roadmap](#roadmap) · 13. [Contributing](#contributing) · 14. [License](#license)
 
 ## Layout
 
@@ -198,3 +200,29 @@ Voice: the browser records, `/v1/transcribe` sends it to Gemini, and the text is
 - Fatwa-level questions are answered with sources and a referral to a qualified scholar, not a ruling.
 - The UI has been verified by automated tests and live API checks, not by a full manual browser review on every device.
 - Recent-error history on the System page is in memory and resets on restart.
+## Roadmap
+What we are working on next — and great places to jump in:
+
+- **Multi-provider LLM & embedding support:** Make `packages/ai` provider-agnostic (OpenAI, Anthropic, OpenRouter, local Ollama/vLLM alongside Gemini) with automatic fallback when a provider quota is depleted.
+- **Stronger retrieval & corpus depth:** Add optional `pgvector` support, improve Bengali/Banglish/Arabic hybrid retrieval, expand hadith collections, and layer authentic tafsir sources.
+- **Regional & scholarly accuracy:** Support moon-sighting / Hijri date offsets (e.g., official Bangladesh Islamic Foundation timetables) and expand Faraid edge cases (siblings, grandparents, *radd*) with scholar review.
+- **Expanded evaluation suite (`packages/evals`):** Grow the multilingual Q&A, citation-verification, and fatwa-referral test sets so regressions are caught automatically in CI.
+- **Offline PWA & UI polish:** Better offline caching for Quran reading and Hifz spaced repetition, plus cross-device accessibility and mobile UX improvements.
+
+## Contributing
+Contributions of all kinds are welcome — code, bug reports, eval datasets, translations, documentation, and UI/UX improvements.
+
+1. **Find something to work on:** Check open [Issues](https://github.com/mrjthedifferent/deen-assistant/issues) or pick an item from the [Roadmap](#roadmap) above. For larger changes, open an issue first to discuss the approach.
+2. **Fork and branch:** Fork the repo and create a feature branch from `master`.
+3. **Run checks locally:**
+   ```bash
+   pnpm typecheck
+   pnpm test
+   pnpm --filter @deen/evals eval
+   ```
+4. **Open a Pull Request:** Keep PRs focused, explain the *why*, and include screenshots for UI changes.
+
+**Core principle:** Scripture is **retrieved, never generated**. Any change touching `packages/ai` or `packages/corpus` must preserve strict citation verification (`verifyCitations`) and never fabricate Quran or Hadith references.
+
+## License
+Released under the [MIT License](LICENSE).
