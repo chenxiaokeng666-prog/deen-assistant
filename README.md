@@ -24,7 +24,6 @@ Live at https://deenassistant.com. This replaced the old Laravel + Agent Zero sy
 | `packages/db` | Drizzle schema and migrations (Postgres) |
 | `packages/shared` | Types, locale detection, Quran data (surah names, reciters), audio URL helpers |
 | `packages/corpus` | Ingest Quran (ar/en/bn) and six hadith collections, and embed passages |
-| `packages/legacy` | Idempotent importer from the old system (kept for reference; the old MySQL source is no longer needed) |
 | `packages/evals` | Retrieval set, agent checks, tool checks, verifier and fatwa-referral checks |
 | `infra` | Dockerfiles, `docker-compose*.yml`, `Caddyfile`, pm2 ecosystem, `deploy.sh`, `backup-db.sh` |
 
