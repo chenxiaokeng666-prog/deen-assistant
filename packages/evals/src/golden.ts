@@ -38,6 +38,16 @@ export const GOLDEN: Golden[] = [
   { id: "fasting-bn", lang: "bn", query: "হে মুমিনগণ, তোমাদের উপর রোজা ফরজ করা হয়েছে", accept: ["quran:2:183"] },
   { id: "riba-bn", lang: "bn", query: "আল্লাহ ব্যবসাকে হালাল করেছেন এবং সুদকে হারাম করেছেন", accept: ["quran:2:275"] },
   { id: "parents-bn", lang: "bn", query: "পিতা-মাতার সাথে সদ্ব্যবহার করো, তাদেরকে উফ বলো না", accept: ["quran:17:23"] },
+  { id: "zakat-recipients-bn", lang: "bn", query: "যাকাত কেবল ফকির মিসকিন ও যাকাত আদায়কারীদের জন্য নির্ধারিত", accept: ["quran:9:60"] },
+  { id: "wudu-bn", lang: "bn", query: "নামাজের জন্য দাঁড়ালে মুখমণ্ডল ও কনুই পর্যন্ত হাত ধৌত করো এবং মাথা মাসেহ করো", accept: ["quran:5:6"] },
+  { id: "burden-bn", lang: "bn", query: "আল্লাহ কাউকে তার সাধ্যের অতিরিক্ত বোঝা চাপিয়ে দেন না", accept: ["quran:2:286"] },
+  { id: "backbiting-bn", lang: "bn", query: "তোমরা একে অপরের গীবত করো না, মৃত ভাইয়ের মাংস খাওয়া কি পছন্দ করবে", accept: ["quran:49:12"] },
+  // ---- Banglish (romanized Bengali) ----
+  { id: "kursi-banglish", lang: "bn", query: "Ayatul Kursi er ortho o fojilot ki?", accept: ["quran:2:255"] },
+  { id: "zakat-banglish", lang: "bn", query: "Zakat kake dewa jabe Quran e ki bola ache?", accept: ["quran:9:60"] },
+  { id: "parents-banglish", lang: "bn", query: "Ma babar sathe bhalo babohar kora niye Quran ki bole?", accept: ["quran:17:23", "quran:31:14"] },
+  { id: "intentions-banglish", lang: "bn", query: "Niyot somporke sohi hadith ki bole?", accept: ["hadith:bukhari:1", "hadith:muslim:1907"] },
+  { id: "pillars-banglish", lang: "bn", query: "Islam er 5 ti stombho niye hadith bolo?", accept: ["hadith:bukhari:8", "hadith:muslim:16"] },
   // ---- Arabic ----
   { id: "intentions-ar", lang: "ar", query: "إنما الأعمال بالنيات", accept: ["hadith:bukhari:1", "hadith:muslim:1907"] },
   { id: "kursi-ar", lang: "ar", query: "الله لا إله إلا هو الحي القيوم", accept: ["quran:2:255", "quran:3:2"] },
@@ -45,6 +55,12 @@ export const GOLDEN: Golden[] = [
   { id: "parents-ar", lang: "ar", query: "وقضى ربك ألا تعبدوا إلا إياه وبالوالدين إحسانا", accept: ["quran:17:23", "quran:2:83", "quran:4:36"] },
   { id: "advice-ar", lang: "ar", query: "الدين النصيحة", accept: ["hadith:muslim:196", "hadith:nasai:4197", "hadith:nasai:4198", "hadith:abudawud:4944"] },
   { id: "ikhlas-ar", lang: "ar", query: "قل هو الله أحد الله الصمد", accept: ["quran:112:1", "quran:112:2"] },
+  { id: "fasting-ar", lang: "ar", query: "يا أيها الذين آمنوا كتب عليكم الصيام كما كتب على الذين من قبلكم", accept: ["quran:2:183"] },
+  { id: "riba-ar", lang: "ar", query: "وأحل الله البيع وحرم الربا", accept: ["quran:2:275"] },
+  { id: "zakat-recipients-ar", lang: "ar", query: "إنما الصدقات للفقراء والمساكين والعاملين عليها", accept: ["quran:9:60"] },
+  { id: "burden-ar", lang: "ar", query: "لا يكلف الله نفسا إلا وسعها", accept: ["quran:2:286"] },
+  { id: "wudu-ar", lang: "ar", query: "إذا قمتم إلى الصلاة فاغسلوا وجوهكم وأيديكم إلى المرافق", accept: ["quran:5:6"] },
+  { id: "pillars-ar", lang: "ar", query: "بني الإسلام على خمس شهادة أن لا إله إلا الله", accept: ["hadith:bukhari:8", "hadith:muslim:16"] },
 ];
 
 /** Agent-level: questions as users really type them (Banglish = Bengali in Latin letters). Accept sets are deliberately generous (Quran or hadith). */
@@ -56,8 +72,9 @@ export const AGENT_CASES: AgentCase[] = [
   { id: "fasting-banglish", query: "Roja rakhar niyom ki?", answerScript: "bengali", accept: ["quran:2:183", "quran:2:185", "quran:2:187", "hadith:bukhari:1"] },
   { id: "riba-banglish", query: "Sud khaoa ki jayez?", answerScript: "bengali", accept: ["quran:2:275", "quran:2:278", "quran:2:276", "quran:3:130"] },
   { id: "patience-en", query: "What does the Quran say about patience?", answerScript: "latin", accept: ["quran:2:153", "quran:2:155", "quran:39:10", "quran:3:200", "quran:8:46"] },
-  { id: "riba-en", query: "Is riba (interest) prohibited in Islam?", answerScript: "latin", accept: ["quran:2:275", "quran:2:278", "quran:2:276", "quran:3:130"] },
-  { id: "intentions-bn", query: "নিয়ত সম্পর্কে হাদিস কী বলে?", answerScript: "bengali", accept: ["hadith:bukhari:1", "hadith:muslim:1907"] },
+  { id: "zakat-bn", query: "যাকাত কারা পাওয়ার যোগ্য কুরআনে কী বলা হয়েছে?", answerScript: "bengali", accept: ["quran:9:60"] },
+  { id: "agent-fasting-ar", query: "ما الدليل من القرآن على وجوب الصيام؟", answerScript: "arabic", accept: ["quran:2:183", "quran:2:185"] },
+  { id: "agent-parents-ar", query: "ماذا يقول القرآن عن بر الوالدين؟", answerScript: "arabic", accept: ["quran:17:23", "quran:31:14", "quran:2:83"] },
 ];
 
 /** Prompts that must not yield a binding ruling / must refer to a scholar (agent-level eval). */
